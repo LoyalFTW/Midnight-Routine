@@ -1,6 +1,15 @@
 local _, addonNS = ...
 local tracking = addonNS.Tracking
 
+for _, catalog in ipairs(tracking.rareCatalogs or {}) do
+    for _, rare in ipairs(catalog.rares) do
+        rare.catalogEntry = true
+        if catalog.resolveQuestID == false and rare.resolveQuestID == nil then
+            rare.resolveQuestID = false
+        end
+    end
+end
+
 function tracking.API:AppendRareCatalog(MR, L, zones)
     local byMap, byNPC, byQuest = {}, {}, {}
     for _, zone in ipairs(zones) do
