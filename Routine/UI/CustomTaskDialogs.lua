@@ -1122,6 +1122,32 @@ function MR:ShowCustomTaskDialog(taskId, presetResetType, taskScope)
     dialog.input:HighlightText(0, -1)
 end
 
+local function CreateDialogButton(frame, width, label, color, borderColor, font)
+    local btn = CreateFrame("Button", nil, frame, "BackdropTemplate")
+    btn:SetSize(width, 24)
+    btn:SetBackdrop(MakeBackdrop())
+    btn:SetBackdropColor(color[1], color[2], color[3], 0.95)
+    btn:SetBackdropBorderColor(borderColor[1], borderColor[2], borderColor[3], 1)
+
+    local text = btn:CreateFontString(nil, "OVERLAY")
+    text:SetFont(font, 10, GetFontFlags())
+    text:SetPoint("CENTER", btn, "CENTER", 0, 1)
+    text:SetText(label)
+    text:SetTextColor(0.92, 0.96, 1)
+    btn._label = text
+
+    btn:SetScript("OnEnter", function(selfBtn)
+        selfBtn:SetBackdropColor(color[1] + 0.04, color[2] + 0.04, color[3] + 0.04, 1)
+        selfBtn:SetBackdropBorderColor(1, 1, 1, 1)
+    end)
+    btn:SetScript("OnLeave", function(selfBtn)
+        selfBtn:SetBackdropColor(color[1], color[2], color[3], 0.95)
+        selfBtn:SetBackdropBorderColor(borderColor[1], borderColor[2], borderColor[3], 1)
+    end)
+
+    return btn
+end
+
 local function EnsureCustomTasksTitleDialog()
     if MR.customTasksTitleDialog then
         return MR.customTasksTitleDialog
@@ -1202,37 +1228,11 @@ local function EnsureCustomTasksTitleDialog()
     hint:SetTextColor(0.60, 0.72, 0.82)
     frame.hint = hint
 
-    local function CreateDialogButton(width, label, color, borderColor)
-        local btn = CreateFrame("Button", nil, frame, "BackdropTemplate")
-        btn:SetSize(width, 24)
-        btn:SetBackdrop(MakeBackdrop())
-        btn:SetBackdropColor(color[1], color[2], color[3], 0.95)
-        btn:SetBackdropBorderColor(borderColor[1], borderColor[2], borderColor[3], 1)
-
-        local text = btn:CreateFontString(nil, "OVERLAY")
-        text:SetFont(ns.FONT_HEADERS, 10, GetFontFlags())
-        text:SetPoint("CENTER", btn, "CENTER", 0, 1)
-        text:SetText(label)
-        text:SetTextColor(0.92, 0.96, 1)
-        btn._label = text
-
-        btn:SetScript("OnEnter", function(selfBtn)
-            selfBtn:SetBackdropColor(color[1] + 0.04, color[2] + 0.04, color[3] + 0.04, 1)
-            selfBtn:SetBackdropBorderColor(1, 1, 1, 1)
-        end)
-        btn:SetScript("OnLeave", function(selfBtn)
-            selfBtn:SetBackdropColor(color[1], color[2], color[3], 0.95)
-            selfBtn:SetBackdropBorderColor(borderColor[1], borderColor[2], borderColor[3], 1)
-        end)
-
-        return btn
-    end
-
-    local saveBtn = CreateDialogButton(92, L["CustomTasks_Save"] or "Save", { 0.10, 0.26, 0.20 }, { 0.28, 0.78, 0.50 })
+    local saveBtn = CreateDialogButton(frame, 92, L["CustomTasks_Save"] or "Save", { 0.10, 0.26, 0.20 }, { 0.28, 0.78, 0.50 }, ns.FONT_HEADERS)
     saveBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -12, 12)
     frame.saveBtn = saveBtn
 
-    local cancelBtn = CreateDialogButton(92, L["CustomTasks_Cancel"] or "Cancel", { 0.10, 0.12, 0.16 }, { 0.28, 0.34, 0.42 })
+    local cancelBtn = CreateDialogButton(frame, 92, L["CustomTasks_Cancel"] or "Cancel", { 0.10, 0.12, 0.16 }, { 0.28, 0.34, 0.42 }, ns.FONT_HEADERS)
     cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
     cancelBtn:SetScript("OnClick", function()
         frame:Hide()
@@ -1371,39 +1371,16 @@ local function EnsureCustomTaskCategoryDialog()
     separateModuleCheck._text = separateModuleText
     frame.separateModuleCheck = separateModuleCheck
 
-    local function CreateDialogButton(width, label, color, borderColor)
-        local button = CreateFrame("Button", nil, frame, "BackdropTemplate")
-        button:SetSize(width, 24)
-        button:SetBackdrop(MakeBackdrop())
-        button:SetBackdropColor(color[1], color[2], color[3], 0.95)
-        button:SetBackdropBorderColor(borderColor[1], borderColor[2], borderColor[3], 1)
-        local buttonLabel = button:CreateFontString(nil, "OVERLAY")
-        buttonLabel:SetFont(FONT_HEADERS, 10, GetFontFlags())
-        buttonLabel:SetPoint("CENTER", button, "CENTER", 0, 1)
-        buttonLabel:SetText(label)
-        buttonLabel:SetTextColor(0.92, 0.96, 1)
-        button._label = buttonLabel
-        button:SetScript("OnEnter", function(selfButton)
-            selfButton:SetBackdropColor(color[1] + 0.04, color[2] + 0.04, color[3] + 0.04, 1)
-            selfButton:SetBackdropBorderColor(1, 1, 1, 1)
-        end)
-        button:SetScript("OnLeave", function(selfButton)
-            selfButton:SetBackdropColor(color[1], color[2], color[3], 0.95)
-            selfButton:SetBackdropBorderColor(borderColor[1], borderColor[2], borderColor[3], 1)
-        end)
-        return button
-    end
-
-    local saveBtn = CreateDialogButton(92, L["CustomTasks_Save"] or "Save", { 0.10, 0.26, 0.20 }, { 0.28, 0.78, 0.50 })
+    local saveBtn = CreateDialogButton(frame, 92, L["CustomTasks_Save"] or "Save", { 0.10, 0.26, 0.20 }, { 0.28, 0.78, 0.50 }, FONT_HEADERS)
     saveBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 12)
     frame.saveBtn = saveBtn
 
-    local cancelBtn = CreateDialogButton(92, L["CustomTasks_Cancel"] or "Cancel", { 0.10, 0.12, 0.16 }, { 0.28, 0.34, 0.42 })
+    local cancelBtn = CreateDialogButton(frame, 92, L["CustomTasks_Cancel"] or "Cancel", { 0.10, 0.12, 0.16 }, { 0.28, 0.34, 0.42 }, FONT_HEADERS)
     cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
     cancelBtn:SetScript("OnClick", function() frame:Hide() end)
     frame.cancelBtn = cancelBtn
 
-    local removeBtn = CreateDialogButton(164, Text("CustomTasks_RemoveCategoryOnly", "Remove Category Only"), { 0.18, 0.12, 0.05 }, { 0.68, 0.44, 0.15 })
+    local removeBtn = CreateDialogButton(frame, 164, Text("CustomTasks_RemoveCategoryOnly", "Remove Category Only"), { 0.18, 0.12, 0.05 }, { 0.68, 0.44, 0.15 }, FONT_HEADERS)
     removeBtn:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 46)
     removeBtn:SetScript("OnClick", function()
         if MR.RemoveCustomTaskCategory then
@@ -1413,7 +1390,7 @@ local function EnsureCustomTaskCategoryDialog()
     end)
     frame.removeBtn = removeBtn
 
-    local deleteAllBtn = CreateDialogButton(204, Text("CustomTasks_DeleteCategoryTasks", "Delete Category + All Tasks"), { 0.22, 0.06, 0.06 }, { 0.76, 0.18, 0.18 })
+    local deleteAllBtn = CreateDialogButton(frame, 204, Text("CustomTasks_DeleteCategoryTasks", "Delete Category + All Tasks"), { 0.22, 0.06, 0.06 }, { 0.76, 0.18, 0.18 }, FONT_HEADERS)
     deleteAllBtn:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 46)
     deleteAllBtn:SetScript("OnClick", function()
         if not frame.deleteArmed then
