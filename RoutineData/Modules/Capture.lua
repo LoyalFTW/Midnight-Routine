@@ -544,10 +544,35 @@ local function OpenGuildBank()
     end)
 end
 
+local raceAtlasNames = {
+    earthendwarf = "earthen",
+    harronir = "haranir",
+    highmountaintauren = "highmountain",
+    lightforgeddraenei = "lightforged",
+    scourge = "undead",
+    zandalaritroll = "zandalari",
+}
+
+local function CaptureRaceIcon()
+    local charKey = RoutineData:GetCurrentCharacterKey()
+    local _, race = UnitRace("player")
+    local sex = UnitSex("player")
+    if not (charKey and race and (sex == 2 or sex == 3) and C_Texture and C_Texture.GetAtlasInfo) then return end
+
+    race = race:lower()
+    local suffix = (raceAtlasNames[race] or race) .. (sex == 2 and "-male" or "-female")
+    local atlas = "raceicon128-" .. suffix
+    if not C_Texture.GetAtlasInfo(atlas) then atlas = "raceicon-" .. suffix end
+    if C_Texture.GetAtlasInfo(atlas) then
+        RoutineData:GetCharacterRecord(charKey, true).raceAtlas = atlas
+    end
+end
+
 local handlers = {
     PLAYER_ENTERING_WORLD = function(isInitialLogin, isReloadingUi)
         local captureEquipped = isInitialLogin or isReloadingUi or isInitialLogin == nil
         C_Timer.After(1, function()
+            CaptureRaceIcon()
             RoutineData:CaptureBags()
             if captureEquipped then RoutineData:CaptureEquipped() end
             RoutineData:RefreshCharacterGuild()

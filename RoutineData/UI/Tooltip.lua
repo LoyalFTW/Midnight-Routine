@@ -26,6 +26,11 @@ end
 
 local function OwnerLabel(entry, current)
     local label = CharacterLabel(entry.key, entry.classFile)
+    local record = RoutineData:GetCharacterRecord(entry.key)
+    local atlas = record and record.raceAtlas
+    if atlas and CreateAtlasMarkup and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
+        label = CreateAtlasMarkup(atlas, 14, 14) .. " " .. label
+    end
     if entry.key == current then
         label = label .. " |cff70ddbf" .. L["Tooltip_Current"] .. "|r"
     end
