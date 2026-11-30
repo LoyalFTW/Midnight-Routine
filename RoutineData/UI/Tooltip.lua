@@ -105,17 +105,16 @@ local INVENTORY_TOOLTIP_ADDONS = {
     "Syndicator", "Baganator", "Bagnon", "BagSync", "ArkInventory", "DataStore", "Altoholic",
 }
 
-local function OtherInventoryAddonLoaded()
+function RoutineData:GetLoadedInventoryAddon()
     for _, name in ipairs(INVENTORY_TOOLTIP_ADDONS) do
         if C_AddOns.IsAddOnLoaded(name) then
-            return true
+            return name
         end
     end
-    return false
 end
 
 function RoutineData:IsYieldingItemTooltips()
-    return self.db.settings.tooltipYield and OtherInventoryAddonLoaded()
+    return self.db.settings.tooltipYield and self:GetLoadedInventoryAddon() ~= nil
 end
 
 local function OnItemTooltip(tooltip, data)
@@ -198,7 +197,7 @@ local function AddCurrencyLines(tooltip, currencyID)
     tooltip:AddLine(L["Tooltip_SavedCurrency"], 0.48, 0.55, 0.62, true)
 end
 function RoutineData:IsYieldingCurrencyTooltips()
-    return self.db.settings.tooltipYield and OtherInventoryAddonLoaded()
+    return self.db.settings.tooltipYield and self:GetLoadedInventoryAddon() ~= nil
 end
 
 local function OnCurrencyTooltip(tooltip, data)

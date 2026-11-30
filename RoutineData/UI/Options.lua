@@ -44,10 +44,21 @@ RoutineData:OnLogin(function(self)
     end, L["Options_CharacterLimitDesc"])
 
     AddHeader(L["Options_ItemTooltips"])
-    AddCheckbox(settings, "tooltipItems", L["Options_ItemOwners"],
+    local itemSetting = AddCheckbox(settings, "tooltipItems", L["Options_ItemOwners"],
         L["Options_ItemOwnersDesc"], true)
-    AddCheckbox(settings, "tooltipYield", L["Options_Yield"],
+    local yieldSetting = AddCheckbox(settings, "tooltipYield", L["Options_Yield"],
         L["Options_YieldDesc"], true)
+    if layout and CreateSettingsButtonInitializer then
+        local initializer = CreateSettingsButtonInitializer(L["Options_CountVisibility"], L["Options_ShowCounts"], function()
+            yieldSetting:SetValue(false)
+            itemSetting:SetValue(true)
+        end, L["Options_ShowCountsDesc"], true)
+        function initializer:GetName()
+            local addon = RoutineData:GetLoadedInventoryAddon()
+            return addon and L["Options_DetectedInventoryAddon"]:format(addon) or L["Options_CountVisibility"]
+        end
+        layout:AddInitializer(initializer)
+    end
     AddCheckbox(settings, "tooltipBags", L["Options_Bags"], L["Options_BagsDesc"], true)
     AddCheckbox(settings, "tooltipBank", L["Options_Bank"], L["Options_BankDesc"], true)
     AddCheckbox(settings, "tooltipMail", L["Options_Mail"], L["Options_MailDesc"], true)
