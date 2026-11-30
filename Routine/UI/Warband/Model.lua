@@ -715,6 +715,20 @@ local function GetCharacterModuleSettings(self, charData, mod)
     return storage and storage[mod.key] or nil
 end
 
+local function GetCharacterRowSettings(self, charData, mod, row)
+    local settingKey = row.visibilityModuleKey or mod.key
+    local settingMod = (self.moduleByKey and self.moduleByKey[settingKey]) or mod
+    return GetCharacterModuleSettings(self, charData, settingMod)
+end
+
+local function IsAltRowEnabled(self, charData, mod, row)
+    if not self:IsPatchEnabled(self:GetRowPatchKey(mod, row), mod.key) then
+        return false
+    end
+    local settings = GetCharacterRowSettings(self, charData, mod, row)
+    return not (settings and settings.hiddenRows and settings.hiddenRows[row.key] == false)
+end
+
 function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
     if not (self and self:GetCharacters()) then
         return {}
@@ -786,7 +800,6 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
             if detailCharKey ~= false then
             for _, mod in ipairs(self:GetOrderedMainModules()) do
                 if IsAltBoardModule(mod) then
-                    local effectiveSettings = GetCharacterModuleSettings(self, charData, mod)
                     local moduleEnabled = self:GetWarbandCharacterModuleState(charKey, mod)
                     local isSavedAltStory = not snapshot.isCurrent and type(mod.key) == "string" and mod.key:match("^story_campaign_") ~= nil
                     local moduleVisible = moduleEnabled and (not mod.isVisible or isSavedAltStory or mod:isVisible())
@@ -820,7 +833,7 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                             else
                                 rowVisible = not row.isVisible or row.isVisible()
                             end
-                            local rowEnabled = not (effectiveSettings and effectiveSettings.hiddenRows and effectiveSettings.hiddenRows[row.key] == false)
+                            local rowEnabled = rowVisible and IsAltRowEnabled(self, charData, mod, row)
 
                             if rowVisible and rowEnabled and mod.key == "currencies" and row.key == "currency_browser_button" then
                                 if moduleEntry then
@@ -1158,20 +1171,6 @@ local function CountsTowardOverview(self, mod, row)
         return false
     end
     return (tonumber(row.max) or 0) > 0 or row.completeFunc ~= nil
-end
-
-local function GetCharacterRowSettings(self, charData, mod, row)
-    local settingKey = row.visibilityModuleKey or mod.key
-    local settingMod = (self.moduleByKey and self.moduleByKey[settingKey]) or mod
-    return GetCharacterModuleSettings(self, charData, settingMod)
-end
-
-local function IsAltRowEnabled(self, charData, mod, row)
-    if not self:IsPatchEnabled(self:GetRowPatchKey(mod, row), mod.key) then
-        return false
-    end
-    local settings = GetCharacterRowSettings(self, charData, mod, row)
-    return not (settings and settings.hiddenRows and settings.hiddenRows[row.key] == false)
 end
 
 local function IsAltModuleShown(self, charKey, charData, mod, isCurrent)
