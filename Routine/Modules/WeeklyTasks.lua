@@ -1229,6 +1229,19 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 end
             end
 
+            if C_QuestLog and C_QuestLog.GetQuestObjectives then
+                if C_QuestLog.IsOnQuest(98172) then
+                    local objectives = C_QuestLog.GetQuestObjectives(98172)
+                    local objective = objectives and objectives[1]
+                    local fulfilled = objective and tonumber(objective.numFulfilled)
+                    if fulfilled then
+                        db[mod.key]["trailing_xalatath"] = math.min(fulfilled, 100)
+                    end
+                else
+                    db[mod.key]["trailing_xalatath"] = C_QuestLog.IsQuestFlaggedCompleted(98172) and 100 or 0
+                end
+            end
+
             for key, value in pairs(db[mod.key]) do
                 local previous = beforeProgress[key]
                 if previous ~= value and not (previous == nil and value == 0) then
@@ -1739,7 +1752,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
             {
                 key      = "trailing_xalatath",
                 label    = "|cff58c9d4" .. (L["Weekly_TrailingXalatath_Label"] or "Trailing Xal'atath:") .. "|r",
-                max      = 1,
+                max      = 100,
                 note     = L["Weekly_TrailingXalatath_Note"] or "Complete the weekly Trailing Xal'atath task on the Coiled Isle.",
                 patchKey = "12.1.0",
                 questIds = { 98172 },
