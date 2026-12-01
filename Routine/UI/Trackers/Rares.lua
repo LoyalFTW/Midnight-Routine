@@ -547,6 +547,11 @@ local function CreateRareRow(body)
     return hit
 end
 
+local function GetRareVisibilityKey(zone, rare, index)
+    local id = rare[6] and ("npc:" .. rare[6]) or (rare[2] and ("quest:" .. rare[2]) or ("row:" .. index))
+    return zone.key .. ":" .. id
+end
+
 local function PopulateZoneRows(data)
     local db = MR.db and MR.db.profile or {}
     local zone = data.zone
@@ -556,7 +561,8 @@ local function PopulateZoneRows(data)
     wipe(zoneIdxList)
 
     for zIdx, rare in ipairs(zone.rares) do
-        if not (db.raresHideKilled and GetRareKillState(rare) == "today") then
+        if not (db.raresHiddenEntries and db.raresHiddenEntries[GetRareVisibilityKey(zone, rare, zIdx)])
+            and not (db.raresHideKilled and GetRareKillState(rare) == "today") then
             visibleRares[#visibleRares + 1] = rare
             zoneIdxList[#zoneIdxList + 1] = zIdx
         end
@@ -1078,7 +1084,7 @@ local function BuildRaresConfigFrame()
 
     local ttitle = tbar:CreateFontString(nil, "OVERLAY")
     ttitle:SetFont(ns.FONT_HEADERS, 10, GetFontFlags())
-    ttitle:SetText("Rares Options")
+    ttitle:SetText(L["Rares_OptionsTitle"])
     ttitle:SetPoint("LEFT", tbar, "LEFT", 8, 0)
     ns.RegisterThemedFontString(ttitle, 0.85, 0.90, 0.89)
 
@@ -1093,6 +1099,11 @@ PopulateRaresConfig = function(f)
     local keepLeft, keepTop
     if f.IsShown and f:IsShown() and MR.CaptureFrameScreenPosition then
         keepLeft, keepTop = MR:CaptureFrameScreenPosition(f)
+    end
+
+    if f.zoneScroll then
+        f.zoneScrollOffset = f.zoneScroll:GetVerticalScroll()
+        f.zoneScroll = nil
     end
 
     if f.body then
@@ -1140,7 +1151,7 @@ PopulateRaresConfig = function(f)
     do
         local tabs = {
             { key = "display", label = L["Config_TabLayout"] or "Layout" },
-            { key = "zones", label = L["Config_TabColors"] or "Colors" },
+            { key = "zones", label = L["Rares_TabZones"] },
             { key = "reset", label = L["Config_TabReset"] or "Reset" },
         }
         local tabW = math.floor((contentW - 4) / #tabs)
@@ -1306,56 +1317,135 @@ PopulateRaresConfig = function(f)
     elseif activePage == "zones" then
         SecLabel(L["Config_ZoneSettings"])
 
+        local width = contentW - 16
+        local rowHeight = math.max(24, cfgFs + 10)
+        local screenHeight = UIParent:GetHeight() * UIParent:GetEffectiveScale() / f:GetEffectiveScale()
+        local viewHeight = math.max(rowHeight, math.min(400, screenHeight + yOff - 24))
+        local scroll, content, updateScrollBar = ns.CreateScrollArea(body,
+            { "TOPLEFT", body, "TOPLEFT", P, yOff },
+            { "TOPRIGHT", body, "TOPRIGHT", -P - 16, yOff },
+            { contentWidth = width, trackWidth = 9, hideTrack = true, wheelStep = rowHeight * 3 })
+        scroll:SetHeight(viewHeight)
+        f.zoneScroll = scroll
+        f.expandedZones = f.expandedZones or {}
+        local expanded = f.expandedZones
+        local rows = {}
+
+        local function LayoutZoneOptions()
+            local offset = 0
+            for _, row in ipairs(rows) do
+                row.header:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -offset)
+                offset = offset + rowHeight
+                local isOpen = expanded[row.zone.key]
+                row.arrow:SetText(isOpen and "-" or "+")
+                if isOpen and not row.entries then
+                    row.entries = {}
+                    for index, rare in ipairs(row.zone.rares) do
+                        local key = GetRareVisibilityKey(row.zone, rare, index)
+                        local entry = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+                        ns.ThemeCheckButton(entry)
+                        entry:SetSize(20, 20)
+                        entry:SetHitRectInsets(0, 44 - width, 0, 0)
+                        entry:SetChecked(not (db.raresHiddenEntries and db.raresHiddenEntries[key]))
+                        entry:SetScript("OnClick", function(self)
+                            db.raresHiddenEntries = db.raresHiddenEntries or {}
+                            db.raresHiddenEntries[key] = not self:GetChecked() or nil
+                            RebuildRaresFrame()
+                        end)
+                        local label = entry:CreateFontString(nil, "OVERLAY")
+                        label:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
+                        label:SetPoint("LEFT", entry, "RIGHT", 3, 0)
+                        label:SetWidth(width - 51)
+                        label:SetJustifyH("LEFT")
+                        label:SetWordWrap(false)
+                        label:SetText(MR:GetLocalizedRareName(rare[6], rare[1]))
+                        row.entries[index] = entry
+                    end
+                end
+                for _, entry in ipairs(row.entries or {}) do
+                    if isOpen then
+                        entry:SetPoint("TOPLEFT", content, "TOPLEFT", 24, -offset - (rowHeight - 20) / 2)
+                        entry:Show()
+                        offset = offset + rowHeight
+                    else
+                        entry:Hide()
+                    end
+                end
+            end
+            content:SetHeight(math.max(offset, 1))
+            updateScrollBar()
+        end
+
         for _, zone in ipairs(ZONES) do
             local cr, cg, cb = GetZoneColor(zone)
-            local ROW_H2 = 22
-            local rowFr  = CreateFrame("Frame", nil, body)
-            rowFr:SetPoint("TOPLEFT",  body, "TOPLEFT",  P,  yOff)
-            rowFr:SetPoint("TOPRIGHT", body, "TOPRIGHT", -P, yOff)
-            rowFr:SetHeight(ROW_H2)
+            local rowFr = CreateFrame("Frame", nil, content)
+            rowFr:SetSize(width, rowHeight)
+            local background = rowFr:CreateTexture(nil, "BACKGROUND")
+            background:SetAllPoints()
+            background:SetColorTexture(1, 1, 1, 0.045)
 
-            local nameLbl
             local zoneEnabled = not (db.raresHiddenZones and db.raresHiddenZones[zone.key])
-
             local enableBtn = CreateFrame("CheckButton", nil, rowFr, "UICheckButtonTemplate")
             ns.ThemeCheckButton(enableBtn)
             enableBtn:SetSize(20, 20)
-            enableBtn:SetPoint("LEFT", rowFr, "LEFT", 0, 0)
+            enableBtn:SetPoint("LEFT", 2, 0)
             enableBtn:SetChecked(zoneEnabled)
-            enableBtn:SetScript("OnClick", function(s)
-                if not db.raresHiddenZones then db.raresHiddenZones = {} end
-                db.raresHiddenZones[zone.key] = (not s:GetChecked()) or nil
+
+            local toggle = CreateFrame("Button", nil, rowFr)
+            toggle:SetPoint("TOPLEFT", rowFr, "TOPLEFT", 25, 0)
+            toggle:SetPoint("BOTTOMRIGHT", rowFr, "BOTTOMRIGHT", -24, 0)
+            local highlight = toggle:CreateTexture(nil, "HIGHLIGHT")
+            highlight:SetAllPoints()
+            highlight:SetColorTexture(1, 1, 1, 0.08)
+
+            local arrow = toggle:CreateFontString(nil, "OVERLAY")
+            arrow:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
+            arrow:SetPoint("LEFT", 2, 0)
+            arrow:SetWidth(12)
+
+            local nameLbl = toggle:CreateFontString(nil, "OVERLAY")
+            nameLbl:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
+            nameLbl:SetPoint("LEFT", arrow, "RIGHT", 4, 0)
+            nameLbl:SetPoint("RIGHT", toggle, "RIGHT", -2, 0)
+            nameLbl:SetText(zone.label)
+            nameLbl:SetTextColor(cr, cg, cb)
+            nameLbl:SetJustifyH("LEFT")
+            nameLbl:SetWordWrap(false)
+            nameLbl:SetAlpha(zoneEnabled and 1 or 0.5)
+
+            enableBtn:SetScript("OnClick", function(self)
+                db.raresHiddenZones = db.raresHiddenZones or {}
+                db.raresHiddenZones[zone.key] = not self:GetChecked() or nil
+                nameLbl:SetAlpha(self:GetChecked() and 1 or 0.5)
                 RebuildRaresFrame()
-                PopulateRaresConfig(f)
             end)
 
             local swatch = OptionsColorSwatch(rowFr, cr, cg, cb,
                 function(r, g, b)
                     SetZoneColor(zone, r, g, b)
-                    if nameLbl then nameLbl:SetTextColor(r, g, b) end
+                    nameLbl:SetTextColor(r, g, b)
                     RebuildRaresFrame()
                 end,
                 function()
                     ResetZoneColor(zone)
                     local dr, dg, db2 = zone.color[1], zone.color[2], zone.color[3]
-                    if nameLbl then nameLbl:SetTextColor(dr, dg, db2) end
+                    nameLbl:SetTextColor(dr, dg, db2)
                     RebuildRaresFrame()
                     return dr, dg, db2
                 end,
                 zone.label .. L["Color_Reset_Hint"])
-            swatch:SetPoint("RIGHT", rowFr, "RIGHT", 0, 0)
+            swatch:SetPoint("RIGHT", rowFr, "RIGHT", -2, 0)
 
-            nameLbl = rowFr:CreateFontString(nil, "OVERLAY")
-            nameLbl:SetFont(ns.FONT_ROWS, 10, GetFontFlags())
-            nameLbl:SetPoint("LEFT",  enableBtn, "RIGHT", 2,  0)
-            nameLbl:SetPoint("RIGHT", swatch, "LEFT", -4,  0)
-            nameLbl:SetText(zone.label)
-            nameLbl:SetTextColor(cr, cg, cb)
-            nameLbl:SetJustifyH("LEFT")
-            nameLbl:SetAlpha(zoneEnabled and 1 or 0.5)
-
-            yOff = yOff - (ROW_H2 + 2)
+            rows[#rows + 1] = { zone = zone, header = rowFr, arrow = arrow }
+            toggle:SetScript("OnClick", function()
+                expanded[zone.key] = not expanded[zone.key] or nil
+                LayoutZoneOptions()
+            end)
         end
+
+        LayoutZoneOptions()
+        scroll:SetVerticalScroll(math.min(f.zoneScrollOffset or 0, math.max(0, content:GetHeight() - viewHeight)))
+        yOff = yOff - viewHeight
     else
         SecLabel(L["RESETS"])
         Btn(L["Config_ResetColors"], function()

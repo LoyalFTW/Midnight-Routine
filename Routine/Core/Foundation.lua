@@ -143,6 +143,7 @@ local DEFAULTS = {
         raresFontSize       = 9,
         raresShimmer        = true,
         raresHiddenZones    = {},
+        raresHiddenEntries  = {},
         raresCompact        = false,
         raresMinimized      = false,
         raresScale          = 1.0,
