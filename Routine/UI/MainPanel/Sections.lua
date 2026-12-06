@@ -230,9 +230,7 @@ local function UpdateMainSectionWidget(self, mod, yOff, xOff, colW, col, recordR
         currencyBrowserButton:Hide()
         SetOneAnchor(card._hdrFrame._count, "RIGHT", card._hdrFrame, "RIGHT", countInset, 0)
     end
-    card._hdrFrame._count:SetText(showCurrencyBrowserButton
-        and string.format("%d / %d", secDone, secTotal)
-        or string.format("%d / %d", secDone, secTotal))
+    card._hdrFrame._count:SetText(mod.hideSectionCount and "" or string.format("%d / %d", secDone, secTotal))
     card._hdrFrame._count:SetTextColor(countColor(secDone, secTotal))
     card._hdrFrame._count:SetJustifyH("RIGHT")
     local shoppingButton = card._hdrFrame._shoppingButton

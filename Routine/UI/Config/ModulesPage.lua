@@ -143,7 +143,7 @@ function Config.BuildModulesPage(ctx)
     end
 
     local function FormatRowConfigLabel(mod, row)
-        local cleanLabel = (row.label or row.key):gsub("|c%x%x%x%x%x%x%x%x(.-)%|r", "%1"):gsub("|[cCrR]%x*", "")
+        local cleanLabel = (row.configLabel or row.label or row.key):gsub("|c%x%x%x%x%x%x%x%x(.-)%|r", "%1"):gsub("|[cCrR]%x*", "")
         local rowPatchKey = MR:GetRowPatchKey(mod, row)
         local suffix = rowPatchKey ~= MR:GetModulePatchKey(mod) and FormatReleaseSuffix(rowPatchKey) or nil
         if suffix then

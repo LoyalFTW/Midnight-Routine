@@ -281,11 +281,12 @@ MR.pinnedModuleOrder = {
 }
 if MR.isForever then
     MR.pinnedModuleOrder = {
-        custom_tasks = 1,
-        currencies = 2,
-        forever_professions = 3,
-        forever_rares = 4,
-        forever_reputations = 5,
+        forever_attunements = 1,
+        custom_tasks = 2,
+        currencies = 3,
+        forever_professions = 4,
+        forever_rares = 5,
+        forever_reputations = 6,
     }
 end
 MR.expansions  = {

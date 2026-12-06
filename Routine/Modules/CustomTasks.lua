@@ -879,6 +879,25 @@ tracking.installers["CustomTasks"] = function(owner, context)
         end
     end
 
+    local function GetAttunementQuests(preset)
+        return preset.quests or preset[UnitFactionGroup("player")]
+    end
+
+    local function MatchesAttunement(task, questIds)
+        if not questIds or not task.questIds or task.scope ~= TASK_SCOPE_CHARACTER
+            or task.resetType ~= "none" or #task.questIds ~= #questIds then
+            return false
+        end
+        local tracked = {}
+        for _, questId in ipairs(task.questIds) do
+            tracked[questId] = true
+        end
+        for _, questId in ipairs(questIds) do
+            if not tracked[questId] then return false end
+        end
+        return true
+    end
+
     local function BuildSectionRows(rows, tasks, resetType, headerKey, addKey, headerLabel, headerNote, addLabel)
         local doneCount = 0
         local progressEntries = {}
@@ -987,7 +1006,7 @@ tracking.installers["CustomTasks"] = function(owner, context)
                         label = rewardText and ("|cffffd36a" .. task.label .. "|r") or task.label,
                         max = effectiveMax,
                         note = noteText,
-                        countText = task.orderedQuestSequence and nil or rewardText,
+                        countText = rewardText,
                         countColor = rewardText and { 1.00, 0.82, 0.30 } or nil,
                         toggleStatus = (task.max <= 1) and ((not questIds) or task.allowManualQuestClicks) and (not encounterIds),
                         questIds = questIds,
@@ -1678,7 +1697,16 @@ tracking.installers["CustomTasks"] = function(owner, context)
             if resetType == "daily" then
                 dailyTasks[#dailyTasks + 1] = task
             elseif resetType == "none" then
-                noResetTasks[#noResetTasks + 1] = task
+                local legacyAttunement
+                for _, preset in ipairs(ns.Forever and ns.Forever.attunements or {}) do
+                    if task.label == L[preset.label] and MatchesAttunement(task, GetAttunementQuests(preset)) then
+                        legacyAttunement = true
+                        break
+                    end
+                end
+                if not legacyAttunement then
+                    noResetTasks[#noResetTasks + 1] = task
+                end
             else
                 weeklyTasks[#weeklyTasks + 1] = task
             end
@@ -1809,4 +1837,5 @@ tracking.installers["CustomTasks"] = function(owner, context)
         defaultOpen = true,
         rows = {},
     })
+
 end

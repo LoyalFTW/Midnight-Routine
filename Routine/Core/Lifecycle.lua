@@ -1107,7 +1107,7 @@ function MR:OnEnable()
     if self.EnableAltBankTracking then self:EnableAltBankTracking() end
     self:RegisterEvent("PLAYER_LEVEL_UP", "OnPlayerLevelUp")
     if self.isForever then
-        self:RegisterBucketEvent({ "QUEST_LOG_UPDATE", "SKILL_LINES_CHANGED", "UPDATE_FACTION" }, 0.5, "OnForeverProgressChanged")
+        self:RegisterBucketEvent({ "QUEST_LOG_UPDATE", "QUEST_DATA_LOAD_RESULT", "QUEST_TURNED_IN", "BAG_UPDATE_DELAYED", "SKILL_LINES_CHANGED", "UPDATE_FACTION" }, 0.5, "OnForeverProgressChanged")
         self:RegisterEvent("CURRENCY_DISPLAY_UPDATE", "OnForeverProgressChanged")
         self:RegisterEvent("PLAYER_ENTERING_WORLD", "OnEnteringWorld")
         self:RegisterEvent("PLAYER_REGEN_DISABLED", "OnCombatStarted")

@@ -9,6 +9,15 @@ local function CleanDisplayLabel(text)
     return text:gsub("|c%x%x%x%x%x%x%x%x(.-)%|r", "%1"):gsub("|[cCrR]%x*", "")
 end
 
+function MR:GetWaypointArrowAddon()
+    local provider = rawget(_G, "TomTom")
+    if not provider or not provider.AddWaypoint then return end
+    if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("Wayline") then
+        return "Wayline"
+    end
+    if provider.SetCrazyArrow then return "TomTom" end
+end
+
 function MR:SetWaypoint(target)
     local mapID = target and target.zone
     local x = target and target.x and (target.x / 100)
@@ -34,7 +43,12 @@ function MR:SetWaypoint(target)
                 world = true,
             })
         end)
-        if ok and waypoint then return true, "TomTom" end
+        if ok and waypoint then
+            if target.showArrow and tomTom.SetCrazyArrow then
+                pcall(tomTom.SetCrazyArrow, tomTom, waypoint, 10, title)
+            end
+            return true, (target.showArrow and self:GetWaypointArrowAddon()) or "TomTom"
+        end
     end
 
     if UiMapPoint and UiMapPoint.CreateFromCoordinates and C_Map and C_Map.SetUserWaypoint

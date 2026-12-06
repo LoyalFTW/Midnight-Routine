@@ -121,7 +121,7 @@ local function MainRowOnEnter(selfRow)
                     tooltip:AddLine(" ")
                     tooltip:AddLine(string.format(L["Gathering_Coords"], row.x, row.y), 0.7, 1, 0.9)
                     tooltip:AddLine(L["Gathering_ClickWaypoint"], 0.45, 0.85, 1)
-                elseif data.hasNavigation then
+                elseif data.hasNavigation and not row.hideNavigationTooltipHint then
                     tooltip:AddLine(" ")
                     tooltip:AddLine(L["Waypoint_ClickNavigate"] or "Left-click: show destination", 0.45, 0.85, 1)
                 end
@@ -233,7 +233,7 @@ local function MainRowOnMouseDown(selfRow, button)
     if button == "LeftButton" and mod and mod.profSkillLine and (row.professionKnowledgeEntry or row.profKnowledgeSectionKey) and MR.SetProfessionKnowledgeWaypoint then
         MR:SetProfessionKnowledgeWaypoint(row, row.profKnowledgeSectionKey)
         return
-    elseif button == "LeftButton" and data.hasNavigation then
+    elseif data.hasNavigation and (button == "LeftButton" or (button == "RightButton" and row.navigateOnRightClick)) then
         local ok, source, target = MR:NavigateToRow(row)
         if ok then
             print(string.format(L["Waypoint_Set"], source, target.waypointTitle or target.label, target.x, target.y))
@@ -440,7 +440,7 @@ local function GetMainRowGroupKey(row)
 end
 
 local function IsMainRowVisible(mod, row)
-    if row and row.hideInMain then
+    if row and (row.hideInMain or (row.isMainVisible and not row.isMainVisible())) then
         return false
     end
     if MR.IsRowVisibleForCharacter then
@@ -950,9 +950,7 @@ local function UpdateDetachedSectionWidget(self, hostFrame, mod, contentWidth)
         currencyBrowserButton:Hide()
         card._hdrFrame._count:SetPoint("RIGHT", card._hdrFrame, "RIGHT", countInset, 0)
     end
-    card._hdrFrame._count:SetText(showCurrencyBrowserButton
-        and string.format("%d / %d", secDone, secTotal)
-        or string.format("%d / %d", secDone, secTotal))
+    card._hdrFrame._count:SetText(mod.hideSectionCount and "" or string.format("%d / %d", secDone, secTotal))
     card._hdrFrame._count:SetTextColor(countColor(secDone, secTotal))
     card._hdrFrame._count:SetJustifyH("RIGHT")
     local shoppingButton = card._hdrFrame._shoppingButton

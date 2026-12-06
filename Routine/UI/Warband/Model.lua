@@ -1174,6 +1174,9 @@ local function CountsTowardOverview(self, mod, row)
 end
 
 local function IsAltModuleShown(self, charKey, charData, mod, isCurrent)
+    if not isCurrent and mod.key == "forever_attunements" then
+        return false
+    end
     if self.isForever and not (mod.foreverAvailable or self:GetModuleExpansionKey(mod) == "forever") then
         return false
     end

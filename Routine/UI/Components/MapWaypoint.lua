@@ -78,6 +78,19 @@ function MR:SetMapWaypointPin(target)
     return true
 end
 
+function MR:ShowMapWaypoint(target)
+    if not self:SetMapWaypointPin(target) then return false end
+    if OpenWorldMap then
+        OpenWorldMap(target.zone)
+        return true
+    end
+    if C_Map and C_Map.OpenWorldMap then
+        C_Map.OpenWorldMap(target.zone)
+        return true
+    end
+    return false
+end
+
 function MR:ClearMapWaypointPin()
     activeTarget = nil
     if dataProvider then

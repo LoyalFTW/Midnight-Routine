@@ -3,5 +3,6 @@
     <Script file="Professions.lua"/>
     <Script file="Reputations.lua"/>
     <Script file="Rares.lua"/>
+    <Script file="Attunements.lua"/>
     <Script file="Bootstrap.lua"/>
 </Ui>

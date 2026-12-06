@@ -35,10 +35,12 @@ end
 
 function MR:OnPlayerLevelUp(_, level)
     UpdateCurrentCharacterLevel(self, level)
-    if self.isForever and level == 60 then
-        self:RequestUIRefresh()
-        self:RequestConfigRepopulate()
+    if self.isForever then
         self:RequestScan(0.2)
+        if level == 60 then
+            self:RequestUIRefresh()
+            self:RequestConfigRepopulate()
+        end
     end
 end
 

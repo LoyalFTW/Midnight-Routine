@@ -12,6 +12,7 @@ tracking.installers["ForeverBootstrap"] = function(owner, context)
     end
 
     MR:RegisterExpansion({ key = "forever", label = "WoW Forever", order = 1 })
+    ns.Forever.RegisterAttunements(L)
 
     MR:RegisterModule({
         key = "forever_weekly",
