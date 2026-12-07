@@ -38,44 +38,15 @@ function Config.BuildModulesPage(ctx)
 
     Gap(4)
     f.searchTargets[L["Config_TabModules"]] = yOff
-    local toolbarH = math.max(46, cfgFs + moduleSubFs + 25)
-    local toolbar = ns.AcquireFrame(body, "modulesFrame1", "Frame", "BackdropTemplate")
-    toolbar:SetPoint("TOPLEFT", body, "TOPLEFT", 4, yOff)
-    toolbar:SetSize(contentW, toolbarH)
-    toolbar:SetBackdrop(MakeBackdrop())
-    ns.HookBackdropFrame(toolbar, "content")
-    toolbar:SetBackdropColor(0.018, 0.045, 0.070, 0.72)
-    toolbar:SetBackdropBorderColor(0, 0, 0, 0)
-
-    local toolbarEdge = ns.AcquireTexture(toolbar, "modulesTexture40", "ARTWORK")
-    toolbarEdge:SetPoint("BOTTOMLEFT", toolbar, "BOTTOMLEFT", 0, 0)
-    toolbarEdge:SetPoint("BOTTOMRIGHT", toolbar, "BOTTOMRIGHT", 0, 0)
-    toolbarEdge:SetHeight(1)
-    ns.RegisterThemedTexture(toolbarEdge, 0.12, 0.46, 0.48, 0.72)
-
-    local toolbarTitle = ns.AcquireFontString(toolbar, "modulesText22", "OVERLAY")
-    local toolbarHeading = ns.AcquireTexture(toolbar, "modulesHeading", "BACKGROUND")
-    toolbarHeading:SetPoint("TOPLEFT")
-    toolbarHeading:SetPoint("TOPRIGHT")
-    toolbarHeading:SetHeight(math.max(18, cfgFs + 9))
-    ns.RegisterThemedState(toolbarHeading, function(texture)
-        texture:SetShown(ns.ApplyInterfaceHeader(texture, 0.92))
-    end)
-    toolbarTitle:SetFont(ns.FONT_HEADERS, cfgFs, GetFontFlags())
-    toolbarTitle:SetPoint("TOPLEFT", toolbar, "TOPLEFT", 8, -6)
-    toolbarTitle:SetText(string.upper(L["Config_TabModules"] or "Modules"))
-    ns.RegisterThemedFontString(toolbarTitle, 0.38, 0.98, 0.88)
-
-    local toolbarHint = ns.AcquireFontString(toolbar, "modulesText23", "OVERLAY")
-    toolbarHint:SetFont(ns.FONT_ROWS, moduleSubFs, GetFontFlags())
-    toolbarHint:SetPoint("BOTTOMLEFT", toolbar, "BOTTOMLEFT", 8, 5)
-    toolbarHint:SetPoint("BOTTOMRIGHT", toolbar, "BOTTOMRIGHT", -8, 5)
-    toolbarHint:SetJustifyH("LEFT")
-    toolbarHint:SetWordWrap(false)
-    toolbarHint:SetText(L["Config_ModulesToolbarHint"] or "Enable, customize, or drag modules to reorder")
-    toolbarHint:SetTextColor(0.50, 0.68, 0.70)
-    yOff = yOff - toolbarH
-    Gap(6)
+    local hint = ns.AcquireFontString(body, "modulesText23", "OVERLAY")
+    hint:SetFont(ns.FONT_ROWS, math.max(10, moduleSubFs), GetFontFlags())
+    hint:SetPoint("TOPLEFT", body, "TOPLEFT", 8, yOff)
+    hint:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, yOff)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(true)
+    hint:SetText(L["Config_ModulesToolbarHint"])
+    hint:SetTextColor(0.60, 0.71, 0.76)
+    Gap(math.ceil(hint:GetStringHeight()) + 8)
 
     if not MR._cfgExpanded then MR._cfgExpanded = {} end
 
@@ -397,6 +368,7 @@ function Config.BuildModulesPage(ctx)
         if background then
             br, bg, bb = hex(background)
         end
+        local originalBackground
         local backgroundSwatch = OptionsColorSwatch(groupFr, br, bg, bb, function(r, g, b)
             MR:SetHeaderBackgroundColor(styleKey, string.format("#%02x%02x%02x", r * 255, g * 255, b * 255))
             ApplyBackdrop()
@@ -404,11 +376,17 @@ function Config.BuildModulesPage(ctx)
             MR:ResetHeaderBackgroundColor(styleKey)
             ApplyBackdrop()
             return 0.06, 0.08, 0.13
-        end, L["Config_HeaderBackgroundColor"] or "Header Background")
+        end, L["Config_HeaderBackgroundColor"] or "Header Background", function()
+            originalBackground = MR:GetHeaderBackgroundColor(styleKey)
+        end, function()
+            MR:SetHeaderBackgroundColor(styleKey, originalBackground)
+            ApplyBackdrop()
+        end)
         backgroundSwatch:SetSize(14, 14)
         backgroundSwatch:SetPoint("RIGHT", hideBtn, "LEFT", -2, 0)
 
         local tr, tg, tb = hex(MR:GetRowColor(modKey, headerRow.key) or defaultColor)
+        local originalColor
         local colorSwatch = OptionsColorSwatch(groupFr, tr, tg, tb, function(r, g, b)
             MR:SetRowColor(modKey, headerRow.key, string.format("#%02x%02x%02x", r * 255, g * 255, b * 255))
             if lbl then lbl:SetTextColor(r, g, b) end
@@ -418,7 +396,13 @@ function Config.BuildModulesPage(ctx)
             if lbl then lbl:SetTextColor(hex(defaultColor)) end
             ApplyBackdrop()
             return hex(defaultColor)
-        end, L["Config_HeaderColor"])
+        end, L["Config_HeaderColor"], function()
+            originalColor = MR:GetRowColor(modKey, headerRow.key)
+        end, function(r, g, b)
+            MR:SetRowColor(modKey, headerRow.key, originalColor)
+            if lbl then lbl:SetTextColor(enabled and r or 0.42, enabled and g or 0.46, enabled and b or 0.48) end
+            ApplyBackdrop()
+        end)
         colorSwatch:SetSize(14, 14)
         colorSwatch:SetPoint("RIGHT", backgroundSwatch, "LEFT", -2, 0)
 
@@ -546,6 +530,7 @@ function Config.BuildModulesPage(ctx)
         if background then
             br, bg, bb = hex(background)
         end
+        local originalBackground
         local backgroundSwatch = OptionsColorSwatch(categoryFr, br, bg, bb, function(r, g, b)
             MR:SetHeaderBackgroundColor(styleKey, string.format("#%02x%02x%02x", r * 255, g * 255, b * 255))
             ApplyBackdrop()
@@ -553,7 +538,12 @@ function Config.BuildModulesPage(ctx)
             MR:ResetHeaderBackgroundColor(styleKey)
             ApplyBackdrop()
             return GetDefaultBackground()
-        end, L["Config_HeaderBackgroundColor"] or "Header Background")
+        end, L["Config_HeaderBackgroundColor"] or "Header Background", function()
+            originalBackground = MR:GetHeaderBackgroundColor(styleKey)
+        end, function()
+            MR:SetHeaderBackgroundColor(styleKey, originalBackground)
+            ApplyBackdrop()
+        end)
         backgroundSwatch:SetSize(14, 14)
         if separateModuleKey then
             backgroundSwatch:SetPoint("RIGHT", manageBtn, "LEFT", -3, 0)
@@ -562,6 +552,7 @@ function Config.BuildModulesPage(ctx)
         end
 
         local tr, tg, tb = hex(MR:GetRowColor(modKey, row.key) or defaultColor)
+        local originalColor
         local colorSwatch = OptionsColorSwatch(categoryFr, tr, tg, tb, function(r, g, b)
             MR:SetRowColor(modKey, row.key, string.format("#%02x%02x%02x", r * 255, g * 255, b * 255))
             if label then label:SetTextColor(r, g, b) end
@@ -576,7 +567,15 @@ function Config.BuildModulesPage(ctx)
             if divider then divider:SetColorTexture(r, g, b, 0.48) end
             ApplyBackdrop()
             return r, g, b
-        end, L["Config_HeaderColor"])
+        end, L["Config_HeaderColor"], function()
+            originalColor = MR:GetRowColor(modKey, row.key)
+        end, function(r, g, b)
+            MR:SetRowColor(modKey, row.key, originalColor)
+            if label then label:SetTextColor(enabled and r or 0.42, enabled and g or 0.46, enabled and b or 0.48) end
+            expandLbl:SetTextColor(r, g, b)
+            if divider then divider:SetColorTexture(r, g, b, 0.48) end
+            ApplyBackdrop()
+        end)
         colorSwatch:SetSize(14, 14)
         colorSwatch:SetPoint("RIGHT", backgroundSwatch, "LEFT", -3, 0)
         if separateModuleKey then
@@ -647,7 +646,7 @@ function Config.BuildModulesPage(ctx)
                     if rowMod then
                         local sameCategory = (rowMod.profSkillLine ~= nil) == sourceProfession
                             and IsStoryConfigModule(rowMod) == sourceStory
-                        local sameExpansion = not sourceProfession or MR:GetModuleExpansionKey(rowMod) == sourceExpansion
+                        local sameExpansion = MR:GetModuleExpansionKey(rowMod) == sourceExpansion
                         if sameCategory and sameExpansion then
                             filtered[#filtered + 1] = row
                         end
@@ -659,7 +658,7 @@ function Config.BuildModulesPage(ctx)
         return _cfgModuleRows
     end
 
-    local function DragOnUpdate()
+    local function DragOnUpdate(_, elapsed)
         if not drag.active then return end
         if not IsMouseButtonDown("LeftButton") then
             if CommitDrag then
@@ -671,6 +670,17 @@ function Config.BuildModulesPage(ctx)
         if #rows == 0 then return end
 
         local _, cy = GetCursorPosition()
+        local scroll = f.scroll
+        if scroll and scroll:IsMouseOver() then
+            local cursorY = cy / scroll:GetEffectiveScale()
+            local top, bottom = scroll:GetTop(), scroll:GetBottom()
+            if top and bottom then
+                local direction = cursorY > top - 24 and 1 or (cursorY < bottom + 24 and -1 or 0)
+                if direction ~= 0 then
+                    ns.ScrollByDelta(scroll, f.scrollContent, direction * elapsed * 240, 1, f.UpdateScrollBar)
+                end
+            end
+        end
         local scale  = body:GetEffectiveScale()
         local bLeft  = body:GetLeft()
         local bTop   = body:GetTop()
@@ -925,7 +935,7 @@ function Config.BuildModulesPage(ctx)
         arrowLbl:SetFont(ns.FONT_HEADERS, 13, GetFontFlags())
         arrowLbl:SetPoint("CENTER", arrowBtn, "CENTER", 0, 1)
         arrowLbl:SetText(storyGroupOpen and "v" or ">")
-        arrowLbl:SetTextColor(0.90, 0.82, 0.42)
+        ns.RegisterThemedFontString(arrowLbl, 0.45, 0.75, 0.70)
 
         local lbl = ns.AcquireFontString(headerFr, "modulesText36", "OVERLAY")
         lbl:SetFont(ns.FONT_HEADERS, moduleHeaderFs, GetFontFlags())
@@ -933,13 +943,13 @@ function Config.BuildModulesPage(ctx)
         lbl:SetPoint("RIGHT", headerFr, "RIGHT", -68, 0)
         lbl:SetJustifyH("LEFT")
         lbl:SetText(L["Config_StoryCampaignsSection"] or "STORY CAMPAIGNS")
-        lbl:SetTextColor(0.95, 0.88, 0.56)
+        ns.RegisterThemedFontString(lbl, 0.46, 0.92, 0.84)
 
         local countLbl = ns.AcquireFontString(headerFr, "modulesText37", "OVERLAY")
         countLbl:SetFont(ns.FONT_ROWS, moduleSubFs, GetFontFlags())
         countLbl:SetPoint("RIGHT", arrowBtn, "LEFT", -7, 0)
         countLbl:SetText(string.format("%d/%d", storyEnabled, storyTotal))
-        countLbl:SetTextColor(0.62, 0.58, 0.38)
+        countLbl:SetTextColor(0.60, 0.71, 0.76)
 
         local function ToggleStoryGroup()
             MR._cfgExpanded[storyExpandedKey] = not storyGroupOpen
@@ -954,7 +964,7 @@ function Config.BuildModulesPage(ctx)
             arrowLbl:SetTextColor(1, 1, 1)
         end)
         arrowBtn:SetScript("OnLeave", function()
-            arrowLbl:SetTextColor(0.90, 0.82, 0.42)
+            arrowLbl:SetTextColor(ns.ResolveThemeColor(0.45, 0.75, 0.70))
         end)
 
         yOff = yOff - ROW_H
@@ -1134,7 +1144,7 @@ function Config.BuildModulesPage(ctx)
                 })
                 _cfgRowRows[key] = _cfgRowRows[key] or {}
                 _cfgRowRows[key][#_cfgRowRows[key] + 1] = { key = currentRow.key, frame = rowFrame, label = currentRow.label, configGroup = currentRow.configGroup, orderGroup = currentRow.orderGroup }
-                yOff = yOff - moduleRowH - 1
+                yOff = yOff - rowFrame:GetHeight() - 1
             end
         end
 
@@ -1239,7 +1249,7 @@ function Config.BuildModulesPage(ctx)
                 end or nil,
             })
             _cfgModuleRows[#_cfgModuleRows + 1] = { key = key, frame = moduleFrame, label = currentMod.label }
-            yOff = yOff - moduleHeight - 1
+            yOff = yOff - moduleFrame:GetHeight() - 1
 
             if MR._cfgExpanded[key] then
                 RenderModuleRows(currentMod, moduleAvailable)

@@ -1467,12 +1467,13 @@ function ns.OptionsDivider(body, yOff, pad)
     return yOff - 5
 end
 
-function ns.OptionsSectionLabel(body, yOff, text, pad, fontSize)
+function ns.OptionsSectionLabel(body, yOff, text, pad, fontSize, height)
     pad = pad or 8
+    height = height or 17
     local frame = ns.AcquireFrame(body, "optSectionLabel", "Frame", "BackdropTemplate")
     frame:SetPoint("TOPLEFT", body, "TOPLEFT", pad - 2, yOff)
     frame:SetPoint("TOPRIGHT", body, "TOPRIGHT", -pad + 2, yOff)
-    frame:SetHeight(17)
+    frame:SetHeight(height)
     frame:SetBackdrop(ns.MakeBackdrop())
     ns.HookBackdropFrame(frame, "settingsSection")
     frame:SetBackdropColor(0.025, 0.12, 0.15, 0.92)
@@ -1486,10 +1487,10 @@ function ns.OptionsSectionLabel(body, yOff, text, pad, fontSize)
     fs:SetPoint("RIGHT", frame, "RIGHT", -6, 0)
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(false)
-    return yOff - 20
+    return yOff - height - 3
 end
 
-function ns.OptionsCheckbox(body, yOff, label, getVal, setVal, r, g, b, pad, onRefresh, fontSize, themed)
+function ns.OptionsCheckbox(body, yOff, label, getVal, setVal, r, g, b, pad, onRefresh, fontSize, themed, wrapLabel)
     pad = pad or 8
     local frame = ns.AcquireFrame(body, "optCheckbox", "CheckButton", "UICheckButtonTemplate")
     ns.ThemeCheckButton(frame)
@@ -1513,17 +1514,30 @@ function ns.OptionsCheckbox(body, yOff, label, getVal, setVal, r, g, b, pad, onR
         lbl:SetTextColor(r or 0.88, g or 0.88, b or 0.88)
     end
     lbl:SetPoint("LEFT", frame, "RIGHT", 2, 0)
-    lbl:SetPoint("RIGHT", body, "RIGHT", -pad, 0)
+    lbl:SetPoint("RIGHT", body, "TOPRIGHT", -pad, yOff - 10)
     lbl:SetJustifyH("LEFT")
-    lbl:SetWordWrap(false)
+    lbl:SetWordWrap(not not wrapLabel)
+    if wrapLabel then
+        local rowHeight = math.max(19, math.ceil(lbl:GetStringHeight()) + 5)
+        local centerOffset = math.floor((rowHeight - 19) / 2)
+        if centerOffset > 0 then
+            frame:ClearAllPoints()
+            frame:SetPoint("TOPLEFT", body, "TOPLEFT", pad - 2, yOff - centerOffset)
+            lbl:ClearAllPoints()
+            lbl:SetPoint("LEFT", frame, "RIGHT", 2, 0)
+            lbl:SetPoint("RIGHT", body, "TOPRIGHT", -pad, yOff - centerOffset - 10)
+        end
+        return yOff - rowHeight
+    end
     return yOff - 19
 end
 
-function ns.OptionsBtn(body, yOff, label, onClick, width, pad, fontSize, style)
+function ns.OptionsBtn(body, yOff, label, onClick, width, pad, fontSize, style, height)
     pad = pad or 8
     width = width or 184
     local primary = style == "primary"
-    local height = primary and 24 or 20
+    local labelInset = height and 10 or 6
+    height = height or (primary and 24 or 20)
 
     local btn = ns.AcquireFrame(body, "optBtn", "Button", "BackdropTemplate")
     btn:SetSize(width, height)
@@ -1538,8 +1552,8 @@ function ns.OptionsBtn(body, yOff, label, onClick, width, pad, fontSize, style)
 
     local fs = ns.AcquireFontString(btn, "label", "OVERLAY")
     fs:SetFont(primary and (ns.FONT_HEADERS or ns.FONT_ROWS) or ns.FONT_ROWS, fontSize or 10, ns.GetFontFlags())
-    fs:SetPoint("LEFT", btn, "LEFT", 6, 0)
-    fs:SetWidth(width - 12)
+    fs:SetPoint("LEFT", btn, "LEFT", labelInset, 0)
+    fs:SetWidth(width - labelInset * 2)
     fs:SetJustifyH(primary and "CENTER" or "LEFT")
     fs:SetWordWrap(false)
     fs:SetText(label)
@@ -1585,16 +1599,19 @@ function ns.OptionsSlider(body, yOff, label, min, max, step, getVal, setVal, fil
         fillB = fillB or 0.10
     end
 
-    local lbl = ns.AcquireFontString(body, "optSliderLabel", "OVERLAY")
-    lbl:SetFont(ns.FONT_ROWS, fontSize or 9, ns.GetFontFlags())
-    lbl:SetText("|cff" .. (disabled and "555555" or "888888") .. label .. "|r")
-    lbl:SetPoint("TOPLEFT", body, "TOPLEFT", pad, yOff)
-    lbl:SetPoint("TOPRIGHT", body, "TOPRIGHT", -pad, yOff)
-    lbl:SetJustifyH("LEFT")
-    lbl:SetWordWrap(false)
+    if label then
+        local lbl = ns.AcquireFontString(body, "optSliderLabel", "OVERLAY")
+        lbl:SetFont(ns.FONT_ROWS, fontSize or 9, ns.GetFontFlags())
+        lbl:SetText(label)
+        lbl:SetTextColor(disabled and 0.42 or 0.92, disabled and 0.45 or 0.94, disabled and 0.48 or 0.96)
+        lbl:SetPoint("TOPLEFT", body, "TOPLEFT", pad, yOff)
+        lbl:SetPoint("TOPRIGHT", body, "TOPRIGHT", -pad, yOff)
+        lbl:SetJustifyH("LEFT")
+        lbl:SetWordWrap(false)
 
-    local labelGap = math.max(14, (fontSize or 9) + 4)
-    yOff = yOff - labelGap
+        local labelGap = math.max(14, (fontSize or 9) + 4)
+        yOff = yOff - labelGap
+    end
 
     local bodyWidth = body:GetWidth()
     if not bodyWidth or bodyWidth <= 0 then

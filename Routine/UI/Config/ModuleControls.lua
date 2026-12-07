@@ -59,15 +59,16 @@ local function CreateGrip(parent, height, enabled, onStart, onCommit)
 
     grip:SetScript("OnEnter", function()
         if enabled then
-            SetDotColor(0.30, 1.00, 0.80, 1)
+            local r, g, b = ns.ResolveThemeColor(0.30, 1.00, 0.80)
+            SetDotColor(r, g, b, 1)
         end
     end)
     grip:SetScript("OnLeave", function()
         local r, g, b = ns.ResolveThemeColor(0.38, 0.62, 0.60)
         SetDotColor(r, g, b, 0.85)
     end)
-    grip:SetScript("OnMouseDown", function(selfGrip)
-        if enabled and onStart then
+    grip:SetScript("OnMouseDown", function(selfGrip, button)
+        if button == "LeftButton" and enabled and onStart then
             onStart(selfGrip)
         end
     end)
@@ -296,25 +297,35 @@ local function CreateModuleColorControls(parent, spec, anchor)
         br, bg, bb = hex(background)
     end
 
+    local originalBackground
     local backgroundSwatch = OptionsColorSwatch(parent, br, bg, bb, function(r, g, b)
         MR:SetHeaderBackgroundColor(moduleKey, string.format("#%02x%02x%02x", r * 255, g * 255, b * 255))
     end, function()
         MR:ResetHeaderBackgroundColor(moduleKey)
         RequestConfigRefresh(spec.configFrame, true)
         return 0.08, 0.09, 0.12
-    end, L["Config_HeaderBackgroundColor"] or "Header Background")
+    end, L["Config_HeaderBackgroundColor"] or "Header Background", function()
+        originalBackground = MR:GetHeaderBackgroundColor(moduleKey)
+    end, function()
+        MR:SetHeaderBackgroundColor(moduleKey, originalBackground)
+    end)
     backgroundSwatch:SetSize(18, 18)
     backgroundSwatch:SetPoint("RIGHT", anchor, "LEFT", -3, 0)
 
     local current = MR:GetHeaderColor(moduleKey)
     local r, g, b = hex(current or spec.module.labelColor or "#ffffff")
+    local originalHeaderColor
     local colorSwatch = OptionsColorSwatch(parent, r, g, b, function(nr, ng, nb)
         MR:SetHeaderColor(moduleKey, string.format("#%02x%02x%02x", nr * 255, ng * 255, nb * 255))
     end, function()
         MR:ResetHeaderColor(moduleKey)
         RequestConfigRefresh(spec.configFrame, true)
-        return hex(spec.module.labelColor or "#ffffff")
-    end, L["Config_HeaderColor"])
+        return hex(MR:GetHeaderColor(moduleKey))
+    end, L["Config_HeaderColor"], function()
+        originalHeaderColor = MR.db.profile.headerColors and MR.db.profile.headerColors[moduleKey]
+    end, function()
+        MR:SetHeaderColor(moduleKey, originalHeaderColor)
+    end)
     colorSwatch:SetSize(18, 18)
     colorSwatch:SetPoint("RIGHT", backgroundSwatch, "LEFT", -3, 0)
     return colorSwatch
@@ -396,14 +407,22 @@ function Config.CreateModuleControl(spec)
     end
     label:SetJustifyH("LEFT")
     label:SetText(spec.label)
+    label:SetWordWrap(true)
+    label:SetMaxLines(2)
+    frame:SetHeight(math.max(spec.height, math.ceil(label:GetStringHeight()) + 8))
+    frame:EnableMouse(true)
+    frame:SetScript("OnEnter", function()
+        ns.ShowTooltip(frame, { text = ns.StripColorCodes(spec.label) })
+    end)
+    frame:SetScript("OnLeave", ns.HideOwnedTooltip)
+
     local labelColor = MR:GetHeaderColor(moduleKey) or mod.labelColor
     if not spec.available then
-        label:SetTextColor(0.42, 0.46, 0.48)
-        frame:SetAlpha(0.70)
+        label:SetTextColor(0.58, 0.63, 0.67)
     elseif labelColor then
         label:SetTextColor(hex(labelColor))
     else
-        label:SetTextColor(0.88, 0.88, 0.88)
+        label:SetTextColor(0.92, 0.94, 0.96)
     end
     return frame
 end
@@ -453,7 +472,10 @@ function Config.CreateTaskControl(spec)
                         tooltip:AddLine(" ")
                         tooltip:AddLine(L["Config_DragRowTooltip"], 0.7, 0.7, 0.7, true)
                     else
-                        tooltip:SetText(L["Config_DragRowTooltip"])
+                        tooltip:SetText(ns.StripColorCodes(spec.label), 1, 1, 1, 1, true)
+                        if spec.available then
+                            tooltip:AddLine(L["Config_DragRowTooltip"], 0.7, 0.7, 0.7, true)
+                        end
                     end
                 end,
             })
@@ -483,9 +505,10 @@ function Config.CreateTaskControl(spec)
     local label = ns.AcquireFontString(frame, "controlText12", "OVERLAY")
     label:SetFont(row.configHeader and ns.FONT_HEADERS or ns.FONT_ROWS, spec.fontSize, GetFontFlags())
     label:SetPoint("LEFT", checkbox or frame, checkbox and "RIGHT" or "LEFT", checkbox and 2 or 10, 0)
-    label:SetPoint("RIGHT", frame, "RIGHT", -48, 0)
     label:SetJustifyH("LEFT")
     label:SetText(spec.label)
+    label:SetWordWrap(true)
+    label:SetMaxLines(2)
 
     local visibility = ns.AcquireFrame(frame, "controlFrame7", "Button", "BackdropTemplate")
     visibility:SetSize(14, 14)
@@ -497,28 +520,33 @@ function Config.CreateTaskControl(spec)
     visibilityLabel:SetFont(ns.FONT_ROWS, spec.fontSize, GetFontFlags())
     visibilityLabel:SetPoint("CENTER")
 
+    local function GetConfiguredColor()
+        if moduleKey == "currencies" and rowKey == "currency_browser_button" then
+            return ns.UIInternal.GetCurrencyBrowserButtonColor()
+        end
+        return MR:GetRowColor(moduleKey, rowKey) or row.defaultColor
+    end
+
     local function ApplyState(hovered)
         enabled = MR:IsRowEnabled(moduleKey, rowKey)
-        local fallbackColor = row.defaultColor or MR:GetHeaderColor(moduleKey)
-        local effectiveColor = MR:GetRowColor(moduleKey, rowKey)
-            or row.defaultColor
-            or (MR.db.profile.headerColors and MR.db.profile.headerColors[moduleKey])
-        dot:SetColorTexture(hex(MR:GetRowColor(moduleKey, rowKey) or fallbackColor))
+        local configuredColor = GetConfiguredColor()
+        local effectiveColor = configuredColor or (MR.db.profile.headerColors and MR.db.profile.headerColors[moduleKey])
+        local r, g, b = hex(configuredColor or MR:GetHeaderColor(moduleKey))
+        dot:SetColorTexture(r, g, b)
         dot:SetAlpha(enabled and 0.8 or 0.25)
         if checkbox then
             checkbox:SetChecked(enabled)
         end
         if not enabled then
-            label:SetTextColor(0.35, 0.35, 0.35)
+            label:SetTextColor(0.55, 0.59, 0.63)
         elseif effectiveColor then
             label:SetTextColor(hex(effectiveColor))
         else
-            label:SetTextColor(0.80, 0.80, 0.80)
+            label:SetTextColor(0.92, 0.94, 0.96)
         end
         if row.configHeader then
-            local cr, cg, cb = hex(MR:GetRowColor(moduleKey, rowKey) or fallbackColor)
-            frame:SetBackdropColor(cr * 0.07, cg * 0.07, cb * 0.07, enabled and 0.94 or 0.52)
-            frame:SetBackdropBorderColor(cr * 0.45, cg * 0.45, cb * 0.45, enabled and 0.90 or 0.48)
+            frame:SetBackdropColor(r * 0.07, g * 0.07, b * 0.07, enabled and 0.94 or 0.52)
+            frame:SetBackdropBorderColor(r * 0.45, g * 0.45, b * 0.45, enabled and 0.90 or 0.48)
         else
             ApplyVisibilityState(visibility, visibilityLabel, enabled)
         end
@@ -558,16 +586,21 @@ function Config.CreateTaskControl(spec)
         end)
     end
 
-    local fallbackColor = row.defaultColor or MR:GetHeaderColor(moduleKey)
-    local r, g, b = hex(MR:GetRowColor(moduleKey, rowKey) or fallbackColor)
+    local r, g, b = hex(GetConfiguredColor() or MR:GetHeaderColor(moduleKey))
+    local originalRowColor
     local swatch = OptionsColorSwatch(frame, r, g, b, function(nr, ng, nb)
         MR:SetRowColor(moduleKey, rowKey, string.format("#%02x%02x%02x", nr * 255, ng * 255, nb * 255))
         ApplyState(false)
     end, function()
         MR:ResetRowColor(moduleKey, rowKey)
         ApplyState(false)
-        return hex(fallbackColor)
-    end, L["Config_RowColor"])
+        return hex(GetConfiguredColor() or MR:GetHeaderColor(moduleKey))
+    end, L["Config_RowColor"], function()
+        originalRowColor = MR:GetRowColor(moduleKey, rowKey)
+    end, function()
+        MR:SetRowColor(moduleKey, rowKey, originalRowColor)
+        ApplyState(false)
+    end)
     swatch:SetSize(14, 14)
     if row.configHeader then
         swatch:SetPoint("RIGHT", frame, "RIGHT", -4, 0)
@@ -575,12 +608,14 @@ function Config.CreateTaskControl(spec)
         swatch:SetPoint("RIGHT", visibility, "LEFT", -2, 0)
     end
 
+    local textEdge = swatch
     local canHaveCompletionSound = type(row.max) == "number" and row.max > 0 and not row.noMax and not row.currencyId
     if canHaveCompletionSound then
         local soundModuleKey = row.progressModuleKey or moduleKey
         local soundBtn = ns.AcquireFrame(frame, "controlFrame8", "Button")
         soundBtn:SetSize(14, 14)
         soundBtn:SetPoint("RIGHT", swatch, "LEFT", -4, 0)
+        textEdge = soundBtn
 
         local icon = ns.AcquireTexture(soundBtn, "controlTexture16", "ARTWORK")
         icon:SetAllPoints()
@@ -614,6 +649,8 @@ function Config.CreateTaskControl(spec)
         end
     end
 
+    label:SetPoint("RIGHT", textEdge, "LEFT", -4, 0)
+    frame:SetHeight(math.max(spec.height, math.ceil(label:GetStringHeight()) + 5))
     ApplyState(false)
     return frame
 end

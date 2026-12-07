@@ -32,6 +32,11 @@ local PANEL_MIN_HEIGHT = 100
 local PANEL_MAX_HEIGHT = 800
 local FONT_SIZE_MIN = 7
 local FONT_SIZE_MAX = 20
+local CONFIG_WIDTH = 428
+local SIDEBAR_WIDTH = 114
+local CONTENT_LEFT = SIDEBAR_WIDTH + 12
+local CONTENT_RIGHT = 15
+local CONTENT_TOP = 103
 
 local FONT_ROWS = ns.FONT_ROWS
 local FONT_HEADERS = ns.FONT_HEADERS
@@ -43,6 +48,18 @@ local RestoreFramePos           = ns.RestoreManagedFramePos or ns.RestoreFramePo
 local GetFontSize = ns.UIInternal.GetFontSize
 local GetFontFlags = ns.UIInternal.GetFontFlags
 local GetLocaleFont = ns.UIInternal.GetLocaleFont
+
+local CONFIG_PAGES = {
+    { key = "windows", label = "Config_TabWindows" },
+    { key = "layout", label = "Config_TabLayout" },
+    { key = "appearance", label = "Config_TabAppearance" },
+    { key = "modules", label = "Config_TabModules" },
+    { key = "tracking", label = "Config_TabTracking" },
+    { key = "tooltips", label = "Config_TabTooltips" },
+    { key = "controls", label = "Config_TabControls" },
+    { key = "support", label = "Config_TabSupport" },
+    { key = "reset", label = "Config_TabReset" },
+}
 
 local function RefreshFonts()
     if ns.EnsureFonts then
@@ -292,16 +309,95 @@ function MR:ShowToggleWindowsKeybindDialog()
     EnsureKeybindCaptureFrame():Show()
 end
 
+local function BuildConfigNavigation(frame)
+    local sidebar = CreateFrame("Frame", nil, frame)
+    sidebar:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -32)
+    sidebar:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 2, 2)
+    sidebar:SetWidth(SIDEBAR_WIDTH - 2)
+
+    local fill = sidebar:CreateTexture(nil, "BACKGROUND")
+    fill:SetAllPoints(sidebar)
+    fill:SetColorTexture(0, 0, 0, 0.20)
+
+    local edge = sidebar:CreateTexture(nil, "ARTWORK")
+    edge:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", 0, 0)
+    edge:SetPoint("BOTTOMRIGHT", sidebar, "BOTTOMRIGHT", 0, 0)
+    edge:SetWidth(1)
+    ns.RegisterThemedTexture(edge, 0.18, 0.78, 0.72, 0.20)
+
+    local buttons = {}
+    local offset = 9
+    frame._foreverControllerTabs = MR.isForever and {} or nil
+    for i, page in ipairs(CONFIG_PAGES) do
+        if page.key == "support" then
+            local divider = sidebar:CreateTexture(nil, "ARTWORK")
+            divider:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 7, -offset - 7)
+            divider:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -7, -offset - 7)
+            divider:SetHeight(1)
+            ns.RegisterThemedTexture(divider, 0.46, 0.72, 0.74, 0.66)
+            offset = offset + 16
+        end
+        local button = CreateFrame("Button", nil, sidebar)
+        button:SetPoint("TOPLEFT", sidebar, "TOPLEFT", 6, -offset)
+        button:SetPoint("TOPRIGHT", sidebar, "TOPRIGHT", -6, -offset)
+        button:SetHeight(24)
+        offset = offset + 26
+
+        local rowTexture = "Interface\\Buttons\\UI-Listbox-Highlight2"
+        local selected = button:CreateTexture(nil, "ARTWORK")
+        selected:SetAllPoints(button)
+        selected:SetTexture(rowTexture)
+        ns.RegisterThemedVertexTexture(selected, 0.46, 0.82, 0.82, 0.30)
+
+        button:SetHighlightTexture(rowTexture, "ADD")
+        ns.RegisterThemedVertexTexture(button:GetHighlightTexture(), 0.46, 0.82, 0.82, 0.18)
+
+        local label = button:CreateFontString(nil, "OVERLAY")
+        label:SetPoint("LEFT", button, "LEFT", 8, 0)
+        label:SetPoint("RIGHT", button, "RIGHT", -3, 0)
+        label:SetJustifyH("LEFT")
+        label:SetWordWrap(false)
+
+        local function Refresh()
+            local active = (MR._cfgPage or "windows") == page.key
+            selected:SetShown(active)
+            label:SetFont(ns.FONT_ROWS or GetLocaleFont(), math.min(12, math.max(10, GetFontSize())), GetFontFlags())
+            if active then
+                label:SetTextColor(ns.ResolveThemeColor(0.46, 0.92, 0.84))
+            else
+                label:SetTextColor(0.88, 0.90, 0.92)
+            end
+        end
+        ns.RegisterThemedState(button, Refresh)
+        label:SetText(L[page.label])
+        button:SetScript("OnClick", function()
+            frame.ClearConfigSearch()
+            MR._cfgPage = page.key
+            MR:PopulateConfigFrame(frame)
+        end)
+        buttons[page.key] = { label = page.label, refresh = Refresh }
+        if frame._foreverControllerTabs then
+            frame._foreverControllerTabs[i] = { key = page.key, frame = button }
+        end
+    end
+
+    frame.RefreshConfigNavigation = function()
+        local page = MR._cfgPage or "windows"
+        if not buttons[page] then
+            page = "windows"
+            MR._cfgPage = page
+        end
+        frame.pageHeading:SetFont(ns.FONT_HEADERS or GetLocaleFont(), 20, GetFontFlags())
+        frame.pageHeading:SetText(L[buttons[page].label])
+        for _, button in pairs(buttons) do button.refresh() end
+        return page
+    end
+end
+
 function MR:BuildConfigFrame()
-    local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    f:SetWidth(344)
+    local f = ns.StyledFrame(UIParent)
+    f:SetWidth(CONFIG_WIDTH)
     self:RegisterPriorityFrame(f)
-    f:SetClampedToScreen(true)
-    f:SetMovable(true)
-    f:SetBackdrop(MakeBackdrop())
-    if ns.HookBackdropFrame then ns.HookBackdropFrame(f) end
-    f:SetBackdropColor(0.03, 0.06, 0.12, 0.98)
-    f:SetBackdropBorderColor(0.08, 0.18, 0.22, 0.78)
     f:Hide()
     if MR.frame then
         f:SetPoint("TOPLEFT", MR.frame, "TOPRIGHT", 4, 0)
@@ -309,66 +405,65 @@ function MR:BuildConfigFrame()
         f:SetPoint("CENTER")
     end
 
-    local tbar = TitleBar(f, 22, { right = 0 })
-    tbar:SetBackdropColor(0.035, 0.075, 0.145, 1)
+    local tbar = TitleBar(f, 32, { right = 0 })
     tbar:SetScript("OnDragStart", function() f:StartMoving() end)
-    tbar:SetScript("OnDragStop",  function() f:StopMovingOrSizing() end)
+    tbar:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
 
     local ttitle = tbar:CreateFontString(nil, "OVERLAY")
-    ttitle:SetFont(ns.FONT_HEADERS, 11, GetFontFlags())
-    ttitle:SetText(ns.StripColorCodes(L["Config_Title"]))
-    ttitle:SetPoint("LEFT", tbar, "LEFT", 8, 0)
-    ns.RegisterThemedFontString(ttitle, 1.00, 0.56, 0.08)
+    ttitle:SetFont(ns.FONT_HEADERS or GetLocaleFont(), 15, GetFontFlags())
+    ttitle:SetText(L["Config_RoutineOptions"])
+    ttitle:SetPoint("LEFT", tbar, "LEFT", 11, 0)
+    ttitle:SetPoint("RIGHT", tbar, "RIGHT", -34, 0)
+    ttitle:SetJustifyH("LEFT")
+    ttitle:SetWordWrap(false)
+    ns.RegisterThemedFontString(ttitle, 0.1647, 0.9059, 0.7765)
     f.titleText = ttitle
     f.titleBar = tbar
 
     local titleEdge = tbar:CreateTexture(nil, "ARTWORK")
-    titleEdge:SetPoint("BOTTOMLEFT", tbar, "BOTTOMLEFT", 0, 0)
-    titleEdge:SetPoint("BOTTOMRIGHT", tbar, "BOTTOMRIGHT", 0, 0)
+    titleEdge:SetPoint("BOTTOMLEFT", tbar, "BOTTOMLEFT", 2, 0)
+    titleEdge:SetPoint("BOTTOMRIGHT", tbar, "BOTTOMRIGHT", -2, 0)
     titleEdge:SetHeight(1)
-    ns.RegisterThemedTexture(titleEdge, 0.10, 0.24, 0.30, 0.85)
-
-    CloseButton(tbar, function() f:Hide() end)
-    ns.RegisterThemedState(ttitle, function()
-        local theme = ns.GetInterfaceTheme()
-        ttitle:ClearAllPoints()
-        if theme then
-            ttitle:SetPoint("LEFT", tbar, "LEFT", 8, 0)
-            ttitle:SetTextColor(1, 0.97, 0.90)
-        else
-            ttitle:SetPoint("LEFT", tbar, "LEFT", 8, 0)
-        end
-        titleEdge:SetShown(not theme)
+    ns.RegisterThemedTexture(titleEdge, 0.18, 0.78, 0.72, 0.24)
+    ns.RegisterThemedState(titleEdge, function(texture)
+        texture:SetShown(not ns.GetInterfaceTheme())
     end)
 
+    CloseButton(tbar, function() f:Hide() end, { margin = 7 })
+
+    local pageHeading = f:CreateFontString(nil, "OVERLAY")
+    pageHeading:SetPoint("TOPLEFT", f, "TOPLEFT", CONTENT_LEFT + 8, -73)
+    pageHeading:SetPoint("TOPRIGHT", f, "TOPRIGHT", -CONTENT_RIGHT - 8, -73)
+    pageHeading:SetJustifyH("LEFT")
+    pageHeading:SetWordWrap(false)
+    ns.RegisterThemedFontString(pageHeading, 0.46, 0.92, 0.84)
+    f.pageHeading = pageHeading
+
+    local pageRule = f:CreateTexture(nil, "ARTWORK")
+    pageRule:SetPoint("TOPLEFT", pageHeading, "BOTTOMLEFT", 0, -4)
+    pageRule:SetPoint("TOPRIGHT", pageHeading, "BOTTOMRIGHT", 0, -4)
+    pageRule:SetHeight(1)
+    ns.RegisterThemedTexture(pageRule, 0.18, 0.78, 0.72, 0.24)
+    f.pageRule = pageRule
+
+    BuildConfigNavigation(f)
+
+    f.scroll, f.scrollContent, f.UpdateScrollBar = ns.CreateScrollArea(f,
+        { "TOPLEFT", f, "TOPLEFT", CONTENT_LEFT, -CONTENT_TOP },
+        { "BOTTOMRIGHT", f, "BOTTOMRIGHT", -CONTENT_RIGHT, 9 },
+        { contentWidth = CONFIG_WIDTH - CONTENT_LEFT - CONTENT_RIGHT, trackWidth = 5, hideTrack = true })
+
+    f.scrollContent:SetPoint("TOPLEFT", f.scroll, "TOPLEFT", 0, 0)
+
     ns.ConfigInternal.BuildSearch(f)
-
-    local scroll = CreateFrame("ScrollFrame", nil, f)
-    scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -58)
-    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 0)
-    local scrollContent = CreateFrame("Frame", nil, scroll)
-    scrollContent:SetSize(f:GetWidth() or 344, 1)
-
-    local track = CreateFrame("Frame", nil, f)
-    track:SetPoint("TOPRIGHT", f, "TOPRIGHT", -3, -61)
-    track:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 3)
-    track:SetWidth(4)
-
-    if ns.AttachScrollList then
-        f.UpdateScrollBar = ns.AttachScrollList(scroll, scrollContent, track)
-        f.scroll = scroll
-        f.scrollTrack = track
-    else
-        scroll:Hide()
-        track:Hide()
-    end
-
     return f
 end
 
 
 ns.ConfigInternal = {
     L = L,
+    CONTENT_LEFT = CONTENT_LEFT,
+    CONTENT_RIGHT = CONTENT_RIGHT,
     PANEL_MIN_WIDTH = PANEL_MIN_WIDTH,
     PANEL_MAX_WIDTH = PANEL_MAX_WIDTH,
     PANEL_MIN_HEIGHT = PANEL_MIN_HEIGHT,

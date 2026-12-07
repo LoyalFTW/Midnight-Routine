@@ -442,11 +442,11 @@ local function CurrencyBrowserButtonOnClick()
 end
 
 local function GetCurrencyBrowserButtonColor()
-    return hex(MR:GetRowColor("currencies", "currency_browser_button") or MR:GetHeaderColor("currencies") or "#6bebd6")
+    return MR:GetRowColor("currencies", "currency_browser_button") or MR:GetHeaderColor("currencies") or "#6bebd6"
 end
 
 local function CurrencyBrowserButtonOnEnter(selfBtn)
-    local r, g, b = GetCurrencyBrowserButtonColor()
+    local r, g, b = hex(GetCurrencyBrowserButtonColor())
     selfBtn:SetBackdropColor(r * 0.22, g * 0.22, b * 0.22, 1)
     selfBtn:SetBackdropBorderColor(r, g, b, 1)
     if selfBtn._label then
@@ -465,7 +465,7 @@ local function CurrencyBrowserButtonOnEnter(selfBtn)
 end
 
 local function CurrencyBrowserButtonOnLeave(selfBtn)
-    local r, g, b = GetCurrencyBrowserButtonColor()
+    local r, g, b = hex(GetCurrencyBrowserButtonColor())
     local alpha = selfBtn._mrTransparent and 0 or (0.94 * (selfBtn._mrFrameAlpha or 1))
     local borderAlpha = selfBtn._mrTransparent and 0 or (0.88 * (selfBtn._mrFrameAlpha or 1))
     selfBtn:SetBackdropColor(r * 0.12, g * 0.12, b * 0.12, alpha)
@@ -535,7 +535,7 @@ local function StyleCurrencyBrowserButton(button, transparent, frameAlpha)
         button:SetHeight(20)
         button._mrBaseLayoutApplied = true
     end
-    local r, g, b = GetCurrencyBrowserButtonColor()
+    local r, g, b = hex(GetCurrencyBrowserButtonColor())
     button:SetBackdropColor(r * 0.12, g * 0.12, b * 0.12, transparent and 0 or (0.94 * frameAlpha))
     button:SetBackdropBorderColor(r * 0.78, g * 0.78, b * 0.78, transparent and 0 or (0.88 * frameAlpha))
     if button._label then
@@ -640,6 +640,7 @@ UI.MainSectionHeaderOnDragStop = MainSectionHeaderOnDragStop
 UI.MainSectionHeaderOnMouseUp = MainSectionHeaderOnMouseUp
 UI.MainSectionHeaderOnEnter = MainSectionHeaderOnEnter
 UI.MainSectionHeaderOnLeave = MainSectionHeaderOnLeave
+UI.GetCurrencyBrowserButtonColor = GetCurrencyBrowserButtonColor
 UI.CurrencyBrowserButtonOnClick = CurrencyBrowserButtonOnClick
 UI.CurrencyBrowserButtonOnEnter = CurrencyBrowserButtonOnEnter
 UI.CurrencyBrowserButtonOnLeave = CurrencyBrowserButtonOnLeave

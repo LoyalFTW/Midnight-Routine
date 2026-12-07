@@ -5,6 +5,8 @@ local MR = ns.MR
 local Config = ns.ConfigInternal
 local L = Config.L
 local ROW_HEIGHT = 40
+local CONTENT_LEFT = Config.CONTENT_LEFT
+local CONTENT_RIGHT = Config.CONTENT_RIGHT
 
 local function Normalize(text)
     local cleaned = ns.StripColorCodes(text)
@@ -36,7 +38,7 @@ local function BuildIndex()
         end
     end
 
-    Group("windows", "Config_TabWindows")
+    Group("windows", "Config_TrackerWindows")
     Add("Config_ShowMainFrame", "tracker")
     Add(MR.isForever and "Forever_OpenReputations" or "Config_OpenRenown")
     if MR.isForever then Add("Forever_OpenSkills") end
@@ -44,25 +46,27 @@ local function BuildIndex()
     if not MR.isForever or not ns.Forever.hideProfessions then
         Add(MR.isForever and "Forever_Professions" or "Profession_Knowledge")
     end
-    Group("windows", "Config_SectionKeyBinding")
+    Group("controls", "Config_SectionKeyBinding")
     Add("Config_SetKeyBinding", "hotkey shortcut")
-    if MR.isForever then AddOptions("Controller_Enable Controller_ShowHints") end
-    Group("windows", "Config_SectionCompletion")
-    Add("Config_AutoEnableNewModules")
+    if MR.isForever then
+        Group("controls", "Config_SectionController")
+        AddOptions("Controller_Enable Controller_ShowHints")
+    end
+    Group("tracking", "Config_SectionCompletion")
     Add("Config_HideWhenCompleted", "completed tasks")
     Add("Config_HideCurrenciesWhenCompleted", "currency")
     if not MR.isForever then Add("Config_HideActivitiesWhenWeeklyCompleted", "completed weekly tasks") end
-    Group("windows", "Config_SectionFrame")
+    Group("windows", "Config_FrameBehavior")
     AddOptions("Config_LockFrame Config_AutoHidePanelHeaders Config_PeekOnHover Config_WindowPriority")
-    Group("windows", "Config_SectionVisibility")
+    Group("windows", "Config_WindowVisibility")
     AddOptions("Config_AutoHideOnLogin Config_HideInInstances Config_DisabledInCombat")
-    Group("windows", "Config_SectionReminders")
+    Group("tracking", "Config_SectionReminders")
     Add("Config_ResetReminder", "daily weekly reset")
     if MR.db.profile.resetReminder then Add("Config_ResetReminderWindow") end
     Group("windows", "Config_SectionMinimap")
     AddOptions("Config_HideMinimap Config_MinimapShowGold Config_RememberManagedWindowsVisibility")
     if not MR.isForever then
-        Group("windows", "Config_SectionTooltips")
+        Group("tooltips", "Config_SectionTooltips")
         Add("Config_RaresUnitTooltip")
         Group("windows", "Config_SectionAdventureGuide")
         Add("Config_HideAdventureGuideBossIDs")
@@ -71,22 +75,33 @@ local function BuildIndex()
     end
 
     Group("layout", "Config_TabLayout")
-    AddOptions("Config_InterfaceTheme Config_LayoutMode")
+    Add("Config_SettingsScope", table.concat({
+        Normalize(L["Config_LayoutMode"]),
+        Normalize(L["Config_LayoutShared"]),
+        Normalize(L["Config_LayoutCharacter"]),
+    }, " "))
+    Group("layout", "Config_WindowScale")
+    Add("Config_WindowScale", Normalize(L["SCALE"]))
+    Add("Config_SyncScale")
     Group("layout", "Config_Display")
-    AddOptions("WIDTH HEIGHT SCALE Config_SyncScale")
+    AddOptions("WIDTH HEIGHT")
     Add("BACKGROUND", "opacity transparency")
     AddOptions("Config_ShowIcons Config_HideStatusBoxes")
     Group("layout", "Config_MainHeaderPosition")
     AddOptions("Config_MainHeaderPosition Config_ShowMainCharacterBar Config_AnimatedMinimize Config_ShowSectionHeaders")
-    Group("layout", "Config_TabLayout")
-    AddOptions("Config_FontSize Config_SyncFontSize Config_ThemeColor Config_UseClassColor")
-    Group("layout", "Config_SharedMedia")
-    AddOptions("Config_Font Config_FontStyle Config_BackgroundTexture")
-    Group("layout", "Config_TooltipPosition")
+    Group("appearance", "Config_AppearanceTheme")
+    AddOptions("Config_InterfaceTheme Config_ThemeColor Config_UseClassColor")
+    Add("Config_BackgroundTexture", Normalize(L["Config_SharedMedia"]))
+    Group("appearance", "Config_AppearanceFonts")
+    AddOptions("Config_FontSize Config_SyncFontSize")
+    Add("Config_Font", Normalize(L["Config_SharedMedia"]))
+    Add("Config_FontStyle", Normalize(L["Config_SharedMedia"]))
+    Group("tooltips", "Config_TooltipPosition")
     AddOptions("Config_TooltipPosition Config_ShowWarbandTooltips Config_TooltipCharacterLimit")
 
     Group("modules", "Config_TabModules")
     Add("Config_TabModules", "tracking tasks")
+    Add("Config_AutoEnableNewModules")
     local source = MR.GetMainFrameProgressSource and MR:GetMainFrameProgressSource()
     for _, mod in ipairs(MR:GetOrderedMainModules()) do
         if Config.IsModuleShown(mod) and Config.IsProfessionModuleKnown(mod, source) then
@@ -102,8 +117,8 @@ local function BuildIndex()
     end
     Group("support", "Config_TabSupport")
     AddOptions("Config_SupportUs Config_SupportPayPal Config_SupportBuyMeACoffee Config_SupportPatreon Config_SupportDiscord Config_Translators")
-    Group("reset", "RESETS")
-    AddOptions("Config_ResetEverything Config_ResetColors Config_ResetOrder")
+    Group("reset", "Config_TabReset")
+    AddOptions("Config_ResetColors Config_ResetOrder Config_ResetEverything")
     return entries
 end
 
@@ -145,8 +160,8 @@ end
 
 function Config.BuildSearch(frame)
     local field = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-    field:SetPoint("TOPLEFT", frame, "TOPLEFT", 8, -28)
-    field:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -8, -28)
+    field:SetPoint("TOPLEFT", frame, "TOPLEFT", CONTENT_LEFT + 8, -42)
+    field:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -CONTENT_RIGHT - 8, -42)
     field:SetHeight(24)
     field:SetBackdrop(ns.MakeBackdrop())
     ns.HookBackdropFrame(field, "content")
@@ -167,6 +182,9 @@ function Config.BuildSearch(frame)
 
     local placeholder = field:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     placeholder:SetPoint("LEFT", input, "LEFT")
+    placeholder:SetPoint("RIGHT", input, "RIGHT")
+    placeholder:SetJustifyH("LEFT")
+    placeholder:SetWordWrap(false)
     placeholder:SetText(L["Config_SearchPlaceholder"])
 
     local clear = CreateFrame("Button", nil, field)
@@ -182,12 +200,13 @@ function Config.BuildSearch(frame)
     clear:Hide()
 
     local scroll, content, updateScroll = ns.CreateScrollArea(frame,
-        { "TOPLEFT", frame, "TOPLEFT", 6, -58 },
-        { "BOTTOMRIGHT", frame, "BOTTOMRIGHT", -9, 4 },
-        { trackWidth = 4, hideTrack = true })
+        { "TOPLEFT", frame, "TOPLEFT", CONTENT_LEFT + 8, -74 },
+        { "BOTTOMRIGHT", frame, "BOTTOMRIGHT", -CONTENT_RIGHT - 8, 9 },
+        { trackWidth = 5, hideTrack = true })
+    content:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
     scroll:Hide()
     local empty = content:CreateFontString(nil, "OVERLAY", "GameFontDisable")
-    empty:SetPoint("TOP", 0, -12)
+    empty:SetPoint("TOP", content, "TOP", 0, -12)
     empty:SetText(L["Config_SearchNoResults"])
 
     local rows = {}
@@ -272,7 +291,7 @@ function Config.BuildSearch(frame)
         row:SetBackdrop(ns.MakeBackdrop())
         ns.HookBackdropFrame(row, "content")
         row:SetBackdropColor(0.04, 0.09, 0.14, 1)
-        row:SetBackdropBorderColor(0.12, 0.23, 0.26, 1)
+        ns.RegisterThemedBackdropBorder(row, 0.12, 0.23, 0.26, 1)
         row:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
 
         local arrow = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -303,7 +322,9 @@ function Config.BuildSearch(frame)
         placeholder:SetShown(text == "")
         clear:SetShown(text ~= "")
         scroll:SetShown(searching)
-        if frame.scroll then frame.scroll:SetShown(not searching) end
+        frame.scroll:SetShown(not searching)
+        frame.pageHeading:SetShown(not searching)
+        frame.pageRule:SetShown(not searching)
         if not searching then
             entries = nil
             results = nil
@@ -312,7 +333,7 @@ function Config.BuildSearch(frame)
 
         entries = entries or BuildIndex()
         results = FindMatches(entries, query)
-        content:SetWidth(math.max(1, frame:GetWidth() - 15))
+        content:SetWidth(frame.scrollContent:GetWidth() - 16)
         for index, result in ipairs(results) do
             local row = rows[index] or CreateResultRow(index)
             row.entry = result.entry
@@ -335,6 +356,7 @@ function Config.BuildSearch(frame)
         input:ClearFocus()
     end
 
+    frame.ClearConfigSearch = ClearSearch
     frame.RefreshConfigSearch = function()
         entries = nil
         local marker = frame.searchMarker

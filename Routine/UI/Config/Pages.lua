@@ -11,7 +11,6 @@ local FONT_SIZE_MIN = Config.FONT_SIZE_MIN
 local FONT_SIZE_MAX = Config.FONT_SIZE_MAX
 local MakeBackdrop = ns.MakeBackdrop
 local OptionsGap = ns.OptionsGap
-local OptionsDivider = ns.OptionsDivider
 local OptionsSectionLabel = ns.OptionsSectionLabel
 local OptionsCheckbox = ns.OptionsCheckbox
 local OptionsBtn = ns.OptionsBtn
@@ -69,19 +68,11 @@ local function RegisterThemeChoice(button, label, isActive)
 end
 
 function MR:PopulateConfigFrame(f)
-    local activePage = MR._cfgPage or "windows"
-    if activePage ~= "windows" and activePage ~= "layout" and activePage ~= "modules" and activePage ~= "reset" and activePage ~= "support" then
-        activePage = "windows"
-        MR._cfgPage = activePage
-    end
+    local activePage = f.RefreshConfigNavigation()
+    local pageChanged = f.activePage ~= activePage
+    f.activePage = activePage
 
-    local configWidth = activePage == "modules" and 384 or 344
-    f:SetWidth(configWidth)
-    if f.scroll and f.scroll:GetScrollChild() then
-        f.scroll:GetScrollChild():SetWidth(configWidth)
-    end
-
-    local bodyParent = (f.scroll and f.scroll:GetScrollChild()) or f
+    local bodyParent = f.scrollContent
     local body = f.body
     if not body then
         body = CreateFrame("Frame", nil, bodyParent)
@@ -93,7 +84,7 @@ function MR:PopulateConfigFrame(f)
     local searchTargets = {}
     f.searchTargets = searchTargets
 
-    local yOff = f.scroll and -4 or (f.RefreshConfigSearch and -62 or -26)
+    local yOff = -6
     local cfgFs = GetFontSize()
     local moduleHeaderFs = math.max(FONT_SIZE_MIN, cfgFs - 1)
     local moduleRowFs = math.max(FONT_SIZE_MIN, cfgFs - 2)
@@ -101,51 +92,55 @@ function MR:PopulateConfigFrame(f)
     local moduleHeaderH = math.max(activePage == "modules" and 26 or 22, moduleHeaderFs + 14)
     local moduleRowH = math.max(activePage == "modules" and 21 or 18, moduleRowFs + 10)
     local moduleCompactH = math.max(16, moduleSubFs + 8)
-    local contentW = configWidth - 16
+    local contentW = bodyParent:GetWidth() - 16
 
     local function Gap(h)          yOff = OptionsGap(body, yOff, h) end
-    local function Divider()       yOff = OptionsDivider(body, yOff, 4) end
     local function TrackSearch(label)
         if label then searchTargets[label] = yOff end
         return label
     end
-    local function SectionLabel(t) yOff = OptionsSectionLabel(body, yOff, TrackSearch(t), 8, cfgFs) end
-    local function Checkbox(label, getVal, setVal, color, themed)
-        local r, g, b
-        if color then r, g, b = hex(color) end
-        yOff = OptionsCheckbox(body, yOff, TrackSearch(label), getVal, setVal, r, g, b, 4, nil, cfgFs, themed)
+    local function SectionLabel(label)
+        yOff = OptionsSectionLabel(body, yOff, TrackSearch(label), 10, math.max(12, cfgFs), math.max(23, cfgFs + 10)) - 2
     end
-    local function Btn(label, onClick, style) yOff = OptionsBtn(body, yOff, TrackSearch(label), onClick, math.max(192, contentW), 8, cfgFs, style) end
-    local function ChoiceDropdown(label, choices, getVal, setVal, getResetValue)
+    local function Checkbox(label, getVal, setVal, pad)
+        yOff = OptionsCheckbox(body, yOff, TrackSearch(label), getVal, setVal,
+            0.92, 0.94, 0.96, pad or 4, nil, cfgFs, false, true)
+    end
+    local function Btn(label, onClick, style, height)
+        yOff = OptionsBtn(body, yOff, TrackSearch(label), onClick, math.max(192, contentW), 8, cfgFs, style, height)
+    end
+    local function ChoiceDropdown(label, choices, getVal, setVal, getResetValue, inlineWidth)
         TrackSearch(label)
         local caption = ns.AcquireFontString(body, "pagesText10", "OVERLAY")
         caption:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
-        caption:SetPoint("TOPLEFT", body, "TOPLEFT", 8, yOff)
-        caption:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, yOff)
         caption:SetJustifyH("LEFT")
         caption:SetWordWrap(false)
         caption:SetText(label)
         caption:SetTextColor(0.92, 0.94, 0.96)
 
-        yOff = yOff - 14
+        local inline = inlineWidth and caption:GetStringWidth() + inlineWidth + 42 <= contentW
+        local rowHeight = math.max(24, cfgFs + 8)
+        local captionY = yOff - (inline and math.floor((rowHeight - cfgFs) / 2) or 0)
+        caption:SetPoint("TOPLEFT", body, "TOPLEFT", 8, captionY)
+        caption:SetPoint("TOPRIGHT", body, "TOPRIGHT", inline and -(inlineWidth + 46) or -8, captionY)
+        if not inline then yOff = yOff - (cfgFs + 5) end
 
         local row = ns.AcquireFrame(body, "pagesFrame1", "Frame")
         row:SetPoint("TOPLEFT", body, "TOPLEFT", 8, yOff)
-        row:SetSize(contentW, 26)
+        row:SetSize(contentW, rowHeight)
 
         local opts = row._choiceOpts
         if not opts then
             opts = {
                 height = 20,
-                maxHeight = 20,
+                maxHeight = 32,
                 maxWidth = 420,
                 dynamicMenuWidth = true,
                 maxVisibleRows = 10,
-                style = "teal",
             }
             row._choiceOpts = opts
         end
-        opts.width = math.max(170, contentW - 28)
+        opts.width = inline and inlineWidth or contentW - 28
         opts.fontSize = cfgFs
         opts.getOptions = function()
             return choices
@@ -159,7 +154,11 @@ function MR:PopulateConfigFrame(f)
             return ns.CreateDropdown(row, opts)
         end)
         dropdown:SetWidth(opts.width)
-        dropdown:SetPoint("LEFT", row, "LEFT", 0, 0)
+        if inline then
+            dropdown:SetPoint("RIGHT", row, "RIGHT", -26, 0)
+        else
+            dropdown:SetPoint("LEFT", row, "LEFT", 0, 0)
+        end
         dropdown:Update()
 
         local resetBtn = ns.AcquireWidget(row, "choiceReset", function()
@@ -181,7 +180,7 @@ function MR:PopulateConfigFrame(f)
         resetBtn:SetSize(20, 20)
         resetBtn:SetPoint("RIGHT", row, "RIGHT", 0, 0)
 
-        yOff = yOff - 34
+        yOff = yOff - rowHeight - 5
     end
 
     local function MediaSelector(label, kind, getVal, setVal)
@@ -264,62 +263,8 @@ function MR:PopulateConfigFrame(f)
         MR:PopulateConfigFrame(f)
     end
 
-    do
-        local tabs = {
-            { key = "windows", label = L["Config_TabWindows"] or "Windows" },
-            { key = "layout",  label = L["Config_TabLayout"]  or "Layout"  },
-            { key = "modules", label = L["Config_TabModules"] or "Modules" },
-            { key = "support", label = L["Config_TabSupport"] or "Support" },
-            { key = "reset",   label = L["Config_TabReset"]   or "Reset"   },
-        }
-        local tabW = math.floor((contentW - 6) / #tabs)
-        local tabFs = math.min(cfgFs, 10)
-        local tabY = yOff
-        if MR.isForever then f._foreverControllerTabs = {} end
-        for i, tab in ipairs(tabs) do
-            local btn = ns.AcquireFrame(body, "pagesFrame2", "Button", "BackdropTemplate")
-            btn:SetSize(tabW, 18)
-            btn:SetPoint("TOPLEFT", body, "TOPLEFT", 8 + (i - 1) * (tabW + 2), tabY)
-            btn:SetBackdrop(MakeBackdrop())
-            if btn.SetClipsChildren then btn:SetClipsChildren(true) end
-            local isActive = activePage == tab.key
-
-            local lbl = ns.AcquireFontString(btn, "pagesText11", "OVERLAY")
-            lbl:SetFont(ns.FONT_ROWS, tabFs, GetFontFlags())
-            lbl:SetPoint("LEFT", btn, "LEFT", 2, 0)
-            lbl:SetPoint("RIGHT", btn, "RIGHT", -2, 0)
-            lbl:SetJustifyH("CENTER")
-            lbl:SetWordWrap(false)
-            lbl:SetText(tab.label)
-            ApplyThemeChoiceStyle(btn, lbl, isActive)
-
-            btn:SetScript("OnClick", function()
-                MR._cfgPage = tab.key
-                MR:PopulateConfigFrame(f)
-            end)
-            if MR.isForever then
-                f._foreverControllerTabs[i] = { key = tab.key, frame = btn }
-            end
-            btn:SetScript("OnEnter", function()
-                if activePage ~= tab.key then
-                    ApplyThemeChoiceHover(btn, lbl)
-                end
-            end)
-            btn:SetScript("OnLeave", function()
-                local selected = (MR._cfgPage or "windows") == tab.key
-                ApplyThemeChoiceStyle(btn, lbl, selected)
-            end)
-            RegisterThemeChoice(btn, lbl, function()
-                return (MR._cfgPage or "windows") == tab.key
-            end)
-        end
-        yOff = yOff - 26
-    end
-
-    f:SetScript("OnUpdate", nil)
-
     if activePage == "windows" then
-        SectionLabel(L["Title"])
+        SectionLabel(L["Config_TrackerWindows"])
         Checkbox(L["Config_ShowMainFrame"],
             function() return MR:GetMainPanelOpen() end,
             function(v)
@@ -328,7 +273,7 @@ function MR:PopulateConfigFrame(f)
                 else
                     MR:HideMainPanel(true)
                 end
-            end, "#2ae7c6", true)
+            end)
 
         Checkbox(MR.isForever and L["Forever_OpenReputations"] or L["Config_OpenRenown"],
             function() return MR.GetManagedWindowOpen and MR:GetManagedWindowOpen("renownOpen") end,
@@ -336,7 +281,7 @@ function MR:PopulateConfigFrame(f)
                 if v and MR.ClearManagedWindowsBundleHidden then MR:ClearManagedWindowsBundleHidden() end
                 if v and MR.EnsureRenownShown then MR:EnsureRenownShown()
                 elseif not v and MR.HideRenown then MR:HideRenown() end
-            end, "#d9b82e")
+            end)
 
         if MR.isForever then
             Checkbox(L["Forever_OpenSkills"],
@@ -348,63 +293,129 @@ function MR:PopulateConfigFrame(f)
                     else
                         MR:HideSkills()
                     end
-                end, "#d9b82e")
+                end)
         end
 
         if not MR.isForever or not ns.Forever.hideRares then
-        Checkbox(L["Config_OpenRares"],
-            function() return MR.GetManagedWindowOpen and MR:GetManagedWindowOpen("raresOpen") end,
-            function(v)
-                if v and MR.ClearManagedWindowsBundleHidden then MR:ClearManagedWindowsBundleHidden() end
-                if v and MR.EnsureRaresShown then MR:EnsureRaresShown()
-                elseif not v and MR.HideRares then MR:HideRares() end
-            end, "#e05050")
+            Checkbox(L["Config_OpenRares"],
+                function() return MR.GetManagedWindowOpen and MR:GetManagedWindowOpen("raresOpen") end,
+                function(v)
+                    if v and MR.ClearManagedWindowsBundleHidden then MR:ClearManagedWindowsBundleHidden() end
+                    if v and MR.EnsureRaresShown then MR:EnsureRaresShown()
+                    elseif not v and MR.HideRares then MR:HideRares() end
+                end)
         end
 
         if not MR.isForever or not ns.Forever.hideProfessions then
-        Checkbox(MR.isForever and L["Forever_Professions"] or L["Profession_Knowledge"],
-            function() return MR.GetManagedWindowOpen and MR:GetManagedWindowOpen("gatheringLocOpen") end,
-            function(v)
-                if v and MR.ClearManagedWindowsBundleHidden then MR:ClearManagedWindowsBundleHidden() end
-                if v and MR.EnsureGatheringLocationsShown then MR:EnsureGatheringLocationsShown()
-                elseif not v and MR.HideGatheringLocations then MR:HideGatheringLocations() end
-            end, "#c9853f")
+            Checkbox(MR.isForever and L["Forever_Professions"] or L["Profession_Knowledge"],
+                function() return MR.GetManagedWindowOpen and MR:GetManagedWindowOpen("gatheringLocOpen") end,
+                function(v)
+                    if v and MR.ClearManagedWindowsBundleHidden then MR:ClearManagedWindowsBundleHidden() end
+                    if v and MR.EnsureGatheringLocationsShown then MR:EnsureGatheringLocationsShown()
+                    elseif not v and MR.HideGatheringLocations then MR:HideGatheringLocations() end
+                end)
         end
 
-        Gap(4); Divider()
-        SectionLabel(L["Config_SectionKeyBinding"] or "KEY BINDING")
-        Gap(2)
-        local bindingKey = GetBindingKey and GetBindingKey(ns.TOGGLE_WINDOWS_BINDING)
-        local bindingText = bindingKey and GetBindingText and GetBindingText(bindingKey, "KEY_") or bindingKey
-        local bindingLabel = TrackSearch(L["Config_SetKeyBinding"] or "Set Show / Hide Key") .. ": "
-            .. (bindingText or L["Config_KeyBindingNotBound"] or "Not Bound")
-        Btn(bindingLabel, function()
-            MR:ShowToggleWindowsKeybindDialog()
-        end, "primary")
-
-        if MR.isForever then
-            Checkbox(L["Controller_Enable"],
-                function() return MR.db.profile.foreverControllerEnabled == true end,
-                function(v)
-                    MR.db.profile.foreverControllerEnabled = v and true or false
-                    if MR.RefreshForeverControllerSupport then MR:RefreshForeverControllerSupport() end
-                end, "#2ae7c6", true)
-            Checkbox(L["Controller_ShowHints"],
-                function() return MR.db.profile.showForeverControllerHints ~= false end,
-                function(v)
-                    MR.db.profile.showForeverControllerHints = v and true or false
-                    if MR.RefreshForeverControllerHints then MR:RefreshForeverControllerHints() end
-                end, "#2ae7c6", true)
-        end
-
-        Gap(4); Divider()
-        SectionLabel(L["Config_SectionCompletion"] or "COMPLETION")
-        Checkbox(L["Config_AutoEnableNewModules"] or "Automatically Enable New Modules",
-            function() return MR:ShouldAutoEnableNewModules() end,
+        Gap(10)
+        SectionLabel(L["Config_WindowVisibility"])
+        Checkbox(L["Config_AutoHideOnLogin"] or "Auto-Hide on Login",
+            function() return MR.db.profile.autoHideOnLogin == true end,
+            function(v) MR.db.profile.autoHideOnLogin = v and true or false end)
+        Checkbox(L["Config_HideInInstances"],
+            function() return MR.db.profile.hideFramesInInstances end,
             function(v)
-                MR:SetAutoEnableNewModules(v)
+                MR.db.profile.hideFramesInInstances = v
+                if MR.UpdateInstanceFrameVisibility then
+                    MR:UpdateInstanceFrameVisibility()
+                end
+            end)
+        Checkbox(L["Config_DisabledInCombat"] or "Disabled in Combat",
+            function() return MR.db.profile.disabledInCombat == true end,
+            function(v)
+                MR.db.profile.disabledInCombat = v and true or false
+                if MR.UpdateCombatDisplayState then
+                    MR:UpdateCombatDisplayState()
+                end
+                if v ~= true and MR.FlushCombatDeferredUpdates then
+                    MR:FlushCombatDeferredUpdates()
+                end
                 MR:PopulateConfigFrame(f)
-            end, "#2ae7c6", true)
+            end)
+
+        Gap(10)
+        SectionLabel(L["Config_FrameBehavior"])
+        Checkbox(L["Config_LockFrame"],
+            function() return MR.db.profile.locked end,
+            function(v)
+                MR.db.profile.locked = v
+                if MR.frame then MR.frame:SetMovable(not v) end
+            end)
+        Checkbox(L["Config_AutoHidePanelHeaders"],
+            function() return MR.db.profile.autoHidePanelHeaders end,
+            function(v)
+                MR.db.profile.autoHidePanelHeaders = v
+                if MR.RefreshPanelHeaderVisibility then
+                    MR:RefreshPanelHeaderVisibility(MR.frame)
+                    MR:RefreshPanelHeaderVisibility(MR.renownFrame)
+                    MR:RefreshPanelHeaderVisibility(MR.skillsFrame)
+                    MR:RefreshPanelHeaderVisibility(MR.raresFrame)
+                    MR:RefreshPanelHeaderVisibility(MR.gatheringLocationsFrame)
+                    MR:RefreshPanelHeaderVisibility(MR.concentrationTrackerFrame)
+                end
+            end)
+        Checkbox(L["Config_PeekOnHover"],
+            function() return MR.db.profile.peekOnHover end,
+            function(v) MR:ApplyPeekOnHover(v) end)
+        ChoiceDropdown(L["Config_WindowPriority"] or "Window Priority", {
+            { label = "Background", value = "BACKGROUND" },
+            { label = "Low", value = "LOW" },
+            { label = "Medium", value = "MEDIUM" },
+            { label = "High", value = "HIGH" },
+            { label = "Dialog", value = "DIALOG" },
+        },
+            function() return MR:GetFrameStrata() end,
+            function(value) MR:SetFrameStrata(value) end,
+            function() return "HIGH" end, 108)
+
+        Gap(10)
+        SectionLabel(L["Config_SectionMinimap"] or "MINIMAP")
+        Checkbox(L["Config_HideMinimap"],
+            function() return MR.db.profile.minimap and MR.db.profile.minimap.hide or false end,
+            function(v) MR:SetMinimapHidden(v) end)
+        Checkbox(L["Config_MinimapShowGold"],
+            function() return MR.db.profile.minimapShowGold ~= false end,
+            function(v) MR.db.profile.minimapShowGold = v and true or false end)
+        Checkbox(L["Config_RememberManagedWindowsVisibility"],
+            function() return MR.db.profile.rememberManagedWindowsVisibility end,
+            function(v)
+                MR.db.profile.rememberManagedWindowsVisibility = v and true or false
+                if not MR.db.profile.rememberManagedWindowsVisibility then
+                    MR.db.profile.managedWindowsBundleHidden = false
+                    MR:RefreshUI()
+                end
+            end)
+        if not MR.isForever then
+            Gap(10)
+            SectionLabel(L["Config_SectionAdventureGuide"] or "ADVENTURE GUIDE")
+            Checkbox(L["Config_HideAdventureGuideBossIDs"],
+                function() return MR.db.profile.hideAdventureGuideBossIDs == true end,
+                function(v)
+                    MR.db.profile.hideAdventureGuideBossIDs = v and true or false
+                    if MR.RefreshEncounterJournalOverlays then
+                        MR:RefreshEncounterJournalOverlays()
+                    end
+                end)
+            Gap(10)
+            SectionLabel(L["GreatVault_Title"])
+            Checkbox(L["Config_CompactGreatVault"],
+                function() return MR.db and MR.db.profile and MR.db.profile.greatVaultCombined == true end,
+                function(v)
+                    MR.db.profile.greatVaultCombined = v and true or false
+                    MR:RefreshUI()
+                end)
+        end
+    elseif activePage == "tracking" then
+        SectionLabel(L["Config_SectionCompletion"] or "COMPLETION")
         Checkbox(L["Config_HideWhenCompleted"],
             function() return MR.db.char.hideComplete end,
             function(v)
@@ -439,68 +450,7 @@ function MR:PopulateConfigFrame(f)
                     MR:RequestConfigRefresh()
                 end)
         end
-        Gap(4); Divider()
-        SectionLabel(L["Config_SectionFrame"] or "FRAME")
-        Checkbox(L["Config_LockFrame"],
-            function() return MR.db.profile.locked end,
-            function(v)
-                MR.db.profile.locked = v
-                if MR.frame then MR.frame:SetMovable(not v) end
-            end)
-        Checkbox(L["Config_AutoHidePanelHeaders"],
-            function() return MR.db.profile.autoHidePanelHeaders end,
-            function(v)
-                MR.db.profile.autoHidePanelHeaders = v
-                if MR.RefreshPanelHeaderVisibility then
-                    MR:RefreshPanelHeaderVisibility(MR.frame)
-                    MR:RefreshPanelHeaderVisibility(MR.renownFrame)
-                    MR:RefreshPanelHeaderVisibility(MR.skillsFrame)
-                    MR:RefreshPanelHeaderVisibility(MR.raresFrame)
-                    MR:RefreshPanelHeaderVisibility(MR.gatheringLocationsFrame)
-                    MR:RefreshPanelHeaderVisibility(MR.concentrationTrackerFrame)
-                end
-            end)
-        Checkbox(L["Config_PeekOnHover"],
-            function() return MR.db.profile.peekOnHover end,
-            function(v) MR:ApplyPeekOnHover(v) end)
-        ChoiceDropdown(L["Config_WindowPriority"] or "Window Priority", {
-            { label = "Background", value = "BACKGROUND" },
-            { label = "Low", value = "LOW" },
-            { label = "Medium", value = "MEDIUM" },
-            { label = "High", value = "HIGH" },
-            { label = "Dialog", value = "DIALOG" },
-        },
-            function() return MR:GetFrameStrata() end,
-            function(value) MR:SetFrameStrata(value) end,
-            function() return "HIGH" end)
-
-        Gap(4); Divider()
-        SectionLabel(L["Config_SectionVisibility"] or "VISIBILITY")
-        Checkbox(L["Config_AutoHideOnLogin"] or "Auto-Hide on Login",
-            function() return MR.db.profile.autoHideOnLogin == true end,
-            function(v) MR.db.profile.autoHideOnLogin = v and true or false end)
-        Checkbox(L["Config_HideInInstances"],
-            function() return MR.db.profile.hideFramesInInstances end,
-            function(v)
-                MR.db.profile.hideFramesInInstances = v
-                if MR.UpdateInstanceFrameVisibility then
-                    MR:UpdateInstanceFrameVisibility()
-                end
-            end)
-        Checkbox(L["Config_DisabledInCombat"] or "Disabled in Combat",
-            function() return MR.db.profile.disabledInCombat == true end,
-            function(v)
-                MR.db.profile.disabledInCombat = v and true or false
-                if MR.UpdateCombatDisplayState then
-                    MR:UpdateCombatDisplayState()
-                end
-                if v ~= true and MR.FlushCombatDeferredUpdates then
-                    MR:FlushCombatDeferredUpdates()
-                end
-                MR:PopulateConfigFrame(f)
-            end)
-
-        Gap(4); Divider()
+        Gap(10)
         SectionLabel(L["Config_SectionReminders"])
         Checkbox(L["Config_ResetReminder"],
             function() return MR.db.profile.resetReminder == true end,
@@ -523,65 +473,51 @@ function MR:PopulateConfigFrame(f)
                 function() return 24 end)
         end
 
-        Gap(4); Divider()
-        SectionLabel(L["Config_SectionMinimap"] or "MINIMAP")
-        Checkbox(L["Config_HideMinimap"],
-            function() return MR.db.profile.minimap and MR.db.profile.minimap.hide or false end,
-            function(v) MR:SetMinimapHidden(v) end)
-        Checkbox(L["Config_MinimapShowGold"],
-            function() return MR.db.profile.minimapShowGold ~= false end,
-            function(v) MR.db.profile.minimapShowGold = v and true or false end)
-        Checkbox(L["Config_RememberManagedWindowsVisibility"],
-            function() return MR.db.profile.rememberManagedWindowsVisibility end,
-            function(v)
-                MR.db.profile.rememberManagedWindowsVisibility = v and true or false
-                if not MR.db.profile.rememberManagedWindowsVisibility then
-                    MR.db.profile.managedWindowsBundleHidden = false
-                    MR:RefreshUI()
-                end
-            end)
-        if not MR.isForever then
-            Gap(4); Divider()
-            SectionLabel(L["Config_SectionTooltips"])
-            Checkbox(L["Config_RaresUnitTooltip"],
-                function() return MR.db.profile.raresUnitTooltip ~= false end,
-                function(v) MR.db.profile.raresUnitTooltip = v and true or false end)
-            Gap(4); Divider()
-            SectionLabel(L["Config_SectionAdventureGuide"] or "ADVENTURE GUIDE")
-            Checkbox(L["Config_HideAdventureGuideBossIDs"],
-                function() return MR.db.profile.hideAdventureGuideBossIDs == true end,
+    elseif activePage == "controls" then
+        SectionLabel(L["Config_SectionKeyBinding"] or "KEY BINDING")
+        Gap(2)
+        local bindingKey = GetBindingKey and GetBindingKey(ns.TOGGLE_WINDOWS_BINDING)
+        local bindingText = bindingKey and GetBindingText and GetBindingText(bindingKey, "KEY_") or bindingKey
+        local bindingLabel = TrackSearch(L["Config_SetKeyBinding"] or "Set Show / Hide Key") .. ": "
+            .. (bindingText or L["Config_KeyBindingNotBound"] or "Not Bound")
+        Btn(bindingLabel, function()
+            MR:ShowToggleWindowsKeybindDialog()
+        end, "primary")
+
+        if MR.isForever then
+            Gap(10)
+            SectionLabel(L["Config_SectionController"])
+            Checkbox(L["Controller_Enable"],
+                function() return MR.db.profile.foreverControllerEnabled == true end,
                 function(v)
-                    MR.db.profile.hideAdventureGuideBossIDs = v and true or false
-                    if MR.RefreshEncounterJournalOverlays then
-                        MR:RefreshEncounterJournalOverlays()
-                    end
+                    MR.db.profile.foreverControllerEnabled = v and true or false
+                    if MR.RefreshForeverControllerSupport then MR:RefreshForeverControllerSupport() end
                 end)
-            Gap(4); Divider()
-            SectionLabel(L["GreatVault_Title"])
-            Checkbox(L["Config_CompactGreatVault"],
-                function() return MR.db and MR.db.profile and MR.db.profile.greatVaultCombined == true end,
+            Checkbox(L["Controller_ShowHints"],
+                function() return MR.db.profile.showForeverControllerHints ~= false end,
                 function(v)
-                    MR.db.profile.greatVaultCombined = v and true or false
-                    MR:RefreshUI()
-                end, "#ff8000")
+                    MR.db.profile.showForeverControllerHints = v and true or false
+                    if MR.RefreshForeverControllerHints then MR:RefreshForeverControllerHints() end
+                end)
         end
+
     elseif activePage == "layout" then
-        ChoiceDropdown(L["Config_InterfaceTheme"], {
-            { label = L["Config_InterfaceThemeRoutine"], value = "routine" },
-            { label = L["Config_InterfaceThemeRetail"], value = "retail" },
-            { label = L["Config_InterfaceThemeForever"], value = "forever" },
-        },
-            function() return select(2, ns.GetInterfaceTheme()) end,
-            function(value) MR:SetInterfaceTheme(value) end)
-        Gap(4); Divider()
+        local scopeFs = math.max(9, cfgFs - 1)
+        local scopeLabel = ns.AcquireFontString(body, "layoutScopeLabel", "OVERLAY")
+        scopeLabel:SetFont(ns.FONT_ROWS, scopeFs, GetFontFlags())
+        scopeLabel:SetPoint("TOPLEFT", body, "TOPLEFT", 8, yOff)
+        scopeLabel:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, yOff)
+        scopeLabel:SetJustifyH("LEFT")
+        scopeLabel:SetWordWrap(false)
+        scopeLabel:SetText(TrackSearch(L["Config_SettingsScope"]))
+        scopeLabel:SetTextColor(0.92, 0.94, 0.96)
 
-        SectionLabel(L["Config_LayoutMode"] or "Layout Mode")
-
-        local modeY = yOff - 4
+        local modeY = yOff - scopeFs - 5
         local modeBtnW = math.floor((contentW - 2) / 2)
+        local modeBtnH = math.max(18, cfgFs + 4)
         local function CreateModeButton(label, enabled, x)
             local btn = ns.AcquireFrame(body, "pagesFrame3", "Button", "BackdropTemplate")
-            btn:SetSize(modeBtnW, 18)
+            btn:SetSize(modeBtnW, modeBtnH)
             btn:SetPoint("TOPLEFT", body, "TOPLEFT", x, modeY)
             btn:SetBackdrop(MakeBackdrop())
             local active = MR.db.profile.characterWindowLayout == enabled
@@ -609,9 +545,31 @@ function MR:PopulateConfigFrame(f)
 
         CreateModeButton(L["Config_LayoutShared"] or "Shared", false, 8)
         CreateModeButton(L["Config_LayoutCharacter"] or "Per Character", true, 8 + modeBtnW + 2)
-        yOff = yOff - 30
+        yOff = modeY - modeBtnH - 4
 
-        Divider()
+        Gap(8)
+        yOff = OptionsSlider(body, yOff, TrackSearch(L["Config_WindowScale"]), 0.5, 2.0, 0.05,
+            function() return MR.db.profile.scale or 1.0 end,
+            function(v)
+                if MR.db.profile.syncWindowScale then
+                    MR:ApplyScaleToAll(v)
+                else
+                    MR.db.profile.scale = v
+                    if MR.frame then MR.frame:SetScale(v) end
+                end
+            end,
+            0.24, 0.82, 0.70, 8, nil, cfgFs)
+
+        Gap(4)
+        Checkbox(L["Config_SyncScale"],
+            function() return MR.db.profile.syncWindowScale end,
+            function(v)
+                MR.db.profile.syncWindowScale = v
+                if v then MR:ApplyScaleToAll(MR.db.profile.scale or 1.0) end
+                MR:PopulateConfigFrame(f)
+            end, 8)
+
+        Gap(10)
         SectionLabel(L["Config_Display"])
 
         yOff = OptionsSlider(body, yOff, TrackSearch(L["WIDTH"]), PANEL_MIN_WIDTH, PANEL_MAX_WIDTH, 10,
@@ -624,7 +582,7 @@ function MR:PopulateConfigFrame(f)
                     MR:PopulateConfigFrame(f)
                 end
             end,
-            0.16, 0.78, 0.75, 8, nil, cfgFs)
+            0.24, 0.82, 0.70, 8, nil, cfgFs)
 
         Gap(6)
         yOff = OptionsSlider(body, yOff, TrackSearch(L["HEIGHT"]), PANEL_MIN_HEIGHT, PANEL_MAX_HEIGHT, 10,
@@ -637,30 +595,7 @@ function MR:PopulateConfigFrame(f)
                     MR:PopulateConfigFrame(f)
                 end
             end,
-            0.16, 0.75, 0.78, 8, nil, cfgFs)
-
-        Gap(6)
-        yOff = OptionsSlider(body, yOff, TrackSearch(L["SCALE"]), 0.5, 2.0, 0.05,
-            function() return MR.db.profile.scale or 1.0 end,
-            function(v)
-                if MR.db.profile.syncWindowScale then
-                    MR:ApplyScaleToAll(v)
-                else
-                    MR.db.profile.scale = v
-                    if MR.frame then MR.frame:SetScale(v) end
-                end
-            end,
-            0.55, 0.22, 0.82, 8, nil, cfgFs)
-
-        Gap(2)
-        yOff = OptionsCheckbox(body, yOff, TrackSearch(L["Config_SyncScale"]),
-            function() return MR.db.profile.syncWindowScale end,
-            function(v)
-                MR.db.profile.syncWindowScale = v
-                if v then MR:ApplyScaleToAll(MR.db.profile.scale or 1.0) end
-                MR:PopulateConfigFrame(f)
-            end,
-            0.55, 0.22, 0.82, 8, nil, cfgFs)
+            0.24, 0.82, 0.70, 8, nil, cfgFs)
 
         Gap(6)
         yOff = OptionsSlider(body, yOff, TrackSearch(L["BACKGROUND"]), 0, 1, 0.05,
@@ -670,29 +605,25 @@ function MR:PopulateConfigFrame(f)
                 if MR.ApplyTheme then MR.ApplyTheme() end
                 MR:RefreshUI()
             end,
-            0.40, 0.40, 0.40, 8, nil, cfgFs)
+            0.24, 0.82, 0.70, 8, nil, cfgFs)
 
         Gap(2)
-        yOff = OptionsCheckbox(body, yOff,
-            TrackSearch(L["Config_ShowIcons"] or "Show Icons"),
+        Checkbox(L["Config_ShowIcons"] or "Show Icons",
             function() return MR.db.profile.keepIconsVisibleInTextMode ~= false end,
             function(v)
                 MR.db.profile.keepIconsVisibleInTextMode = v
                 RefreshVisualSettings()
-            end,
-            1, 1, 1, 8, nil, cfgFs)
+            end, 8)
 
         Gap(2)
-        yOff = OptionsCheckbox(body, yOff,
-            TrackSearch(L["Config_HideStatusBoxes"] or "Hide Clickable Boxes"),
+        Checkbox(L["Config_HideStatusBoxes"] or "Hide Clickable Boxes",
             function() return MR.db.profile.hideStatusBoxes == true end,
             function(v)
                 MR.db.profile.hideStatusBoxes = v and true or false
                 MR:RefreshUI()
-            end,
-            1, 1, 1, 8, nil, cfgFs)
+            end, 8)
 
-        Gap(4); Divider()
+        Gap(10)
         SectionLabel(L["Config_MainHeaderPosition"] or "Header & Sections")
 
         local headerModeY = yOff - 4
@@ -750,8 +681,7 @@ function MR:PopulateConfigFrame(f)
         yOff = yOff - 30
 
         Gap(2)
-        yOff = OptionsCheckbox(body, yOff,
-            TrackSearch(L["Config_ShowMainCharacterBar"] or "Show Character Switcher Bar"),
+        Checkbox(L["Config_ShowMainCharacterBar"] or "Show Character Switcher Bar",
             function() return MR.db.profile.showMainCharacterBar ~= false end,
             function(v)
                 MR.db.profile.showMainCharacterBar = v and true or false
@@ -764,32 +694,164 @@ function MR:PopulateConfigFrame(f)
                     ApplyMainFrameLayout(MR.frame, true)
                 end
                 MR:RefreshUI()
-            end,
-            0.16, 0.78, 0.75, 8, nil, cfgFs)
+            end, 8)
 
         Gap(2)
-        yOff = OptionsCheckbox(body, yOff,
-            TrackSearch(L["Config_AnimatedMinimize"] or "Animated Minimize / Restore"),
+        Checkbox(L["Config_AnimatedMinimize"] or "Animated Minimize / Restore",
             function() return IsAnimatedMinimizeEnabled() end,
             function(v)
                 SetWindowLayoutValue("animatedMinimize", v and true or false)
-            end,
-            0.16, 0.78, 0.75, 8, nil, cfgFs, true)
+            end, 8)
 
         Gap(2)
-        yOff = OptionsCheckbox(body, yOff,
-            TrackSearch(L["Config_ShowSectionHeaders"] or "Show Section Headers"),
+        Checkbox(L["Config_ShowSectionHeaders"] or "Show Section Headers",
             function() return MR.db.profile.keepHeadersVisibleInTextMode ~= false end,
             function(v)
                 MR.db.profile.keepHeadersVisibleInTextMode = v
                 RefreshVisualSettings()
-            end,
-            0.16, 0.78, 0.75, 8, nil, cfgFs)
+            end, 8)
 
+    elseif activePage == "appearance" then
+        SectionLabel(L["Config_AppearanceTheme"])
+        ChoiceDropdown(L["Config_InterfaceTheme"], {
+            { label = L["Config_InterfaceThemeRoutine"], value = "routine" },
+            { label = L["Config_InterfaceThemeRetail"], value = "retail" },
+            { label = L["Config_InterfaceThemeForever"], value = "forever" },
+        },
+            function() return select(2, ns.GetInterfaceTheme()) end,
+            function(value) MR:SetInterfaceTheme(value) end)
 
-        Gap(4); Divider()
+        Gap(4)
+        do
+            TrackSearch(L["Config_ThemeColor"])
+            local classBtn, classLbl, resetBtn, resetLbl
+            local function RefreshThemeChoiceButtons()
+                if classBtn and classLbl then
+                    ApplyThemeChoiceStyle(classBtn, classLbl, MR:IsThemeColorClassColor())
+                end
+                if resetBtn and resetLbl then
+                    ApplyThemeChoiceStyle(resetBtn, resetLbl, MR.db.profile.themeColorMode == "default")
+                end
+            end
 
-        Gap(6)
+            local caption = ns.AcquireFontString(body, "themeColorCaption", "OVERLAY")
+            caption:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
+            caption:SetPoint("TOPLEFT", body, "TOPLEFT", 8, yOff)
+            caption:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, yOff)
+            caption:SetJustifyH("LEFT")
+            caption:SetWordWrap(true)
+            caption:SetText(L["Config_ThemeColorDesc"] or "Recolor headers and accents across the tracker.")
+            caption:SetTextColor(0.55, 0.65, 0.66)
+
+            yOff = yOff - math.ceil(caption:GetStringHeight()) - 7
+
+            TrackSearch(L["Config_UseClassColor"])
+            local rowY = yOff
+            local colorButtonH = math.max(20, cfgFs + 5)
+            local DEFAULT_THEME_HEX = "#d9a61a"
+            local themeColor = MR:GetThemeColor()
+            local tr, tg, tb = hex(themeColor or DEFAULT_THEME_HEX)
+            local pickerOriginalMode
+            local pickerOriginalColor
+
+            local swatch = OptionsColorSwatch(body, tr, tg, tb, function(r, g, b)
+                MR:SetThemeColor(string.format("#%02x%02x%02x", r * 255, g * 255, b * 255))
+                RefreshThemeChoiceButtons()
+            end, function()
+                MR:ResetThemeColor()
+                RefreshThemeChoiceButtons()
+                return hex(MR:GetThemeColor() or DEFAULT_THEME_HEX)
+            end, L["Config_ThemeColor"] or "Theme Color", function()
+                pickerOriginalMode = MR.db.profile.themeColorMode
+                pickerOriginalColor = MR.db.profile.themeColor
+            end, function()
+                MR.db.profile.themeColorMode = pickerOriginalMode or "default"
+                MR.db.profile.themeColor = pickerOriginalColor
+                MR:ApplyThemeColorSelection()
+                pickerOriginalMode = nil
+                pickerOriginalColor = nil
+                RefreshThemeChoiceButtons()
+            end)
+            swatch:SetSize(20, 20)
+            swatch:SetPoint("TOPLEFT", body, "TOPLEFT", 8, rowY - (colorButtonH - 20) / 2)
+
+            local btnAreaW = contentW - 20 - 6
+            local classBtnW = math.floor((btnAreaW - 4) / 2)
+            local resetBtnW = btnAreaW - classBtnW - 4
+
+            classBtn = ns.AcquireFrame(body, "themeColorClassBtn", "Button", "BackdropTemplate")
+            classBtn:SetSize(classBtnW, colorButtonH)
+            classBtn:SetPoint("LEFT", swatch, "RIGHT", 6, 0)
+            classBtn:SetBackdrop(MakeBackdrop())
+            local isClassColor = MR:IsThemeColorClassColor()
+            classLbl = ns.AcquireFontString(classBtn, "themeColorClassLabel", "OVERLAY")
+            classLbl:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
+            classLbl:SetPoint("CENTER")
+            classLbl:SetText(L["Config_UseClassColor"] or "Use Class Color")
+            ApplyThemeChoiceStyle(classBtn, classLbl, isClassColor)
+            classBtn:SetScript("OnClick", function()
+                MR:SetThemeColorToClassColor()
+                RefreshThemeChoiceButtons()
+            end)
+            classBtn:SetScript("OnEnter", function()
+                ApplyThemeChoiceHover(classBtn, classLbl)
+            end)
+            classBtn:SetScript("OnLeave", function()
+                ApplyThemeChoiceStyle(classBtn, classLbl, MR:IsThemeColorClassColor())
+            end)
+            RegisterThemeChoice(classBtn, classLbl, function()
+                return MR:IsThemeColorClassColor()
+            end)
+
+            resetBtn = ns.AcquireFrame(body, "themeColorResetBtn", "Button", "BackdropTemplate")
+            resetBtn:SetSize(resetBtnW, colorButtonH)
+            resetBtn:SetPoint("LEFT", classBtn, "RIGHT", 4, 0)
+            resetBtn:SetBackdrop(MakeBackdrop())
+            resetBtn:SetBackdropColor(0.05, 0.09, 0.16, 1)
+            ns.RegisterThemedBackdropBorder(resetBtn, 0.16, 0.28, 0.36, 0.72)
+            resetLbl = ns.AcquireFontString(resetBtn, "themeColorResetLabel", "OVERLAY")
+            resetLbl:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
+            resetLbl:SetPoint("CENTER")
+            resetLbl:SetText(L["Config_Default"] or "Default")
+            resetBtn:SetScript("OnClick", function()
+                MR:ResetThemeColor()
+                RefreshThemeChoiceButtons()
+            end)
+            resetBtn:SetScript("OnEnter", function()
+                resetBtn:SetBackdropBorderColor(0.82, 0.42, 0.42, 1)
+                resetLbl:SetTextColor(1.0, 0.90, 0.90)
+            end)
+            resetBtn:SetScript("OnLeave", function()
+                ApplyThemeChoiceStyle(resetBtn, resetLbl, MR.db.profile.themeColorMode == "default")
+            end)
+            ns.RegisterThemedState(resetBtn, function()
+                if resetBtn:IsMouseOver() then
+                    resetBtn:SetBackdropBorderColor(0.82, 0.42, 0.42, 1)
+                    resetLbl:SetTextColor(1.0, 0.90, 0.90)
+                else
+                    ApplyThemeChoiceStyle(resetBtn, resetLbl, MR.db.profile.themeColorMode == "default")
+                end
+            end)
+            RefreshThemeChoiceButtons()
+
+            yOff = yOff - colorButtonH - 10
+        end
+
+        MediaSelector(L["Config_BackgroundTexture"] or "Background texture", "background",
+            function() return MR.GetMediaSetting and MR:GetMediaSetting("backgroundMedia") or MR.db.profile.backgroundMedia end,
+            function(value, path)
+                if MR.SetMediaSetting then
+                    MR:SetMediaSetting("backgroundMedia", value, true)
+                    MR:SetMediaSetting("backgroundMediaPath", path, true)
+                else
+                    MR.db.profile.backgroundMedia = value
+                    MR.db.profile.backgroundMediaPath = path
+                end
+                MR:ApplySharedMediaSettings()
+            end)
+
+        Gap(8)
+        SectionLabel(L["Config_AppearanceFonts"])
         yOff = OptionsSlider(body, yOff, TrackSearch(L["Config_FontSize"]), FONT_SIZE_MIN, FONT_SIZE_MAX, 1,
             function() return GetFontSize() end,
             function(v)
@@ -804,14 +866,16 @@ function MR:PopulateConfigFrame(f)
                     MR:PopulateConfigFrame(f)
                 end
             end,
-            0.78, 0.55, 0.16, 8, nil, cfgFs)
+            0.24, 0.82, 0.70, 8, nil, cfgFs)
 
         local presets = { {"S", 9}, {"M", 11}, {"L", 14}, {"XL", 17} }
         local btnW = math.floor((contentW - 6) / #presets)
+        local presetH = math.max(18, cfgFs + 4)
+        Gap(4)
         for i, p in ipairs(presets) do
             local pb = ns.AcquireFrame(body, "pagesFrame5", "Button", "BackdropTemplate")
-            pb:SetSize(btnW, 16)
-            pb:SetPoint("TOPLEFT", body, "TOPLEFT", 8 + (i - 1) * (btnW + 2), yOff - 18)
+            pb:SetSize(btnW, presetH)
+            pb:SetPoint("TOPLEFT", body, "TOPLEFT", 8 + (i - 1) * (btnW + 2), yOff)
             pb:SetBackdrop(MakeBackdrop())
             local isActive = (GetFontSize() == p[2])
             local pfs = ns.AcquireFontString(pb, "pagesText14", "OVERLAY")
@@ -842,136 +906,16 @@ function MR:PopulateConfigFrame(f)
             end)
         end
 
-        yOff = yOff - 40
-
-        Gap(2)
-        yOff = OptionsCheckbox(body, yOff, TrackSearch(L["Config_SyncFontSize"]),
+        Gap(presetH + 6)
+        Checkbox(L["Config_SyncFontSize"],
             function() return MR.db.profile.syncWindowFontSize end,
             function(v)
                 MR.db.profile.syncWindowFontSize = v
                 if v then MR:ApplyFontSizeToAll(GetFontSize()) end
                 MR:PopulateConfigFrame(f)
-            end,
-            0.55, 0.22, 0.82, 8, nil, cfgFs)
+            end, 8)
 
-        Gap(4); Divider()
-        SectionLabel(L["Config_ThemeColor"] or "Theme Color")
-
-        do
-            TrackSearch(L["Config_UseClassColor"] or "Use Class Color")
-            local classBtn, classLbl, resetBtn, resetLbl
-            local function RefreshThemeChoiceButtons()
-                if classBtn and classLbl then
-                    ApplyThemeChoiceStyle(classBtn, classLbl, MR:IsThemeColorClassColor())
-                end
-                if resetBtn and resetLbl then
-                    ApplyThemeChoiceStyle(resetBtn, resetLbl, MR.db.profile.themeColorMode == "default")
-                end
-            end
-
-            local caption = ns.AcquireFontString(body, "themeColorCaption", "OVERLAY")
-            caption:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
-            caption:SetPoint("TOPLEFT", body, "TOPLEFT", 8, yOff)
-            caption:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, yOff)
-            caption:SetJustifyH("LEFT")
-            caption:SetWordWrap(true)
-            caption:SetText(L["Config_ThemeColorDesc"] or "Recolor headers and accents across the tracker.")
-            caption:SetTextColor(0.55, 0.65, 0.66)
-
-            yOff = yOff - (2 * (cfgFs + 4)) - 4
-
-            local rowY = yOff
-            local DEFAULT_THEME_HEX = "#d9a61a"
-            local themeColor = MR:GetThemeColor()
-            local tr, tg, tb = hex(themeColor or DEFAULT_THEME_HEX)
-            local pickerOriginalMode
-            local pickerOriginalColor
-
-            local swatch = OptionsColorSwatch(body, tr, tg, tb, function(r, g, b)
-                MR:SetThemeColor(string.format("#%02x%02x%02x", r * 255, g * 255, b * 255))
-                RefreshThemeChoiceButtons()
-            end, function()
-                MR:ResetThemeColor()
-                RefreshThemeChoiceButtons()
-                return hex(MR:GetThemeColor() or DEFAULT_THEME_HEX)
-            end, L["Config_ThemeColor"] or "Theme Color", function()
-                pickerOriginalMode = MR.db.profile.themeColorMode
-                pickerOriginalColor = MR.db.profile.themeColor
-            end, function()
-                MR.db.profile.themeColorMode = pickerOriginalMode or "default"
-                MR.db.profile.themeColor = pickerOriginalColor
-                MR:ApplyThemeColorSelection()
-                pickerOriginalMode = nil
-                pickerOriginalColor = nil
-                RefreshThemeChoiceButtons()
-            end)
-            swatch:SetSize(20, 20)
-            swatch:SetPoint("TOPLEFT", body, "TOPLEFT", 8, rowY)
-
-            local btnAreaW = contentW - 20 - 6
-            local classBtnW = math.floor((btnAreaW - 4) / 2)
-            local resetBtnW = btnAreaW - classBtnW - 4
-
-            classBtn = ns.AcquireFrame(body, "themeColorClassBtn", "Button", "BackdropTemplate")
-            classBtn:SetSize(classBtnW, 20)
-            classBtn:SetPoint("LEFT", swatch, "RIGHT", 6, 0)
-            classBtn:SetBackdrop(MakeBackdrop())
-            local isClassColor = MR:IsThemeColorClassColor()
-            classLbl = ns.AcquireFontString(classBtn, "themeColorClassLabel", "OVERLAY")
-            classLbl:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
-            classLbl:SetPoint("CENTER")
-            classLbl:SetText(L["Config_UseClassColor"] or "Use Class Color")
-            ApplyThemeChoiceStyle(classBtn, classLbl, isClassColor)
-            classBtn:SetScript("OnClick", function()
-                MR:SetThemeColorToClassColor()
-                RefreshThemeChoiceButtons()
-            end)
-            classBtn:SetScript("OnEnter", function()
-                ApplyThemeChoiceHover(classBtn, classLbl)
-            end)
-            classBtn:SetScript("OnLeave", function()
-                ApplyThemeChoiceStyle(classBtn, classLbl, MR:IsThemeColorClassColor())
-            end)
-            RegisterThemeChoice(classBtn, classLbl, function()
-                return MR:IsThemeColorClassColor()
-            end)
-
-            resetBtn = ns.AcquireFrame(body, "themeColorResetBtn", "Button", "BackdropTemplate")
-            resetBtn:SetSize(resetBtnW, 20)
-            resetBtn:SetPoint("LEFT", classBtn, "RIGHT", 4, 0)
-            resetBtn:SetBackdrop(MakeBackdrop())
-            resetBtn:SetBackdropColor(0.05, 0.09, 0.16, 1)
-            ns.RegisterThemedBackdropBorder(resetBtn, 0.16, 0.28, 0.36, 0.72)
-            resetLbl = ns.AcquireFontString(resetBtn, "themeColorResetLabel", "OVERLAY")
-            resetLbl:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
-            resetLbl:SetPoint("CENTER")
-            resetLbl:SetText(L["Config_Default"] or "Default")
-            resetBtn:SetScript("OnClick", function()
-                MR:ResetThemeColor()
-                RefreshThemeChoiceButtons()
-            end)
-            resetBtn:SetScript("OnEnter", function()
-                resetBtn:SetBackdropBorderColor(0.82, 0.42, 0.42, 1)
-                resetLbl:SetTextColor(1.0, 0.90, 0.90)
-            end)
-            resetBtn:SetScript("OnLeave", function()
-                ApplyThemeChoiceStyle(resetBtn, resetLbl, MR.db.profile.themeColorMode == "default")
-            end)
-            ns.RegisterThemedState(resetBtn, function()
-                if resetBtn:IsMouseOver() then
-                    resetBtn:SetBackdropBorderColor(0.82, 0.42, 0.42, 1)
-                    resetLbl:SetTextColor(1.0, 0.90, 0.90)
-                else
-                    ApplyThemeChoiceStyle(resetBtn, resetLbl, MR.db.profile.themeColorMode == "default")
-                end
-            end)
-            RefreshThemeChoiceButtons()
-
-            yOff = yOff - 28
-        end
-
-        Gap(4); Divider()
-        SectionLabel(L["Config_SharedMedia"] or "Shared Media")
+        Gap(6)
         MediaSelector(L["Config_Font"] or "Font", "font",
             function() return MR.GetMediaSetting and MR:GetMediaSetting("fontMedia") or MR.db.profile.fontMedia end,
             function(value, path)
@@ -1019,20 +963,8 @@ function MR:PopulateConfigFrame(f)
             function()
                 return "OUTLINE"
             end)
-        MediaSelector(L["Config_BackgroundTexture"] or "Background texture", "background",
-            function() return MR.GetMediaSetting and MR:GetMediaSetting("backgroundMedia") or MR.db.profile.backgroundMedia end,
-            function(value, path)
-                if MR.SetMediaSetting then
-                    MR:SetMediaSetting("backgroundMedia", value, true)
-                    MR:SetMediaSetting("backgroundMediaPath", path, true)
-                else
-                    MR.db.profile.backgroundMedia = value
-                    MR.db.profile.backgroundMediaPath = path
-                end
-                MR:ApplySharedMediaSettings()
-            end)
 
-        Gap(4); Divider()
+    elseif activePage == "tooltips" then
         SectionLabel(L["Config_TooltipPosition"] or "Tooltip Position")
 
         local tooltipChoices = {
@@ -1044,11 +976,14 @@ function MR:PopulateConfigFrame(f)
             { label = L["Config_TooltipCursor"] or "Cursor", value = "cursor" },
         }
         local tooltipY = yOff - 4
-        local tooltipBtnW = math.floor((contentW - ((#tooltipChoices - 1) * 2)) / #tooltipChoices)
+        local columns = 3
+        local tooltipBtnW = math.floor((contentW - (columns - 1) * 4) / columns)
         local function CreateTooltipPositionButton(choice, index)
             local btn = ns.AcquireFrame(body, "pagesFrame6", "Button", "BackdropTemplate")
             btn:SetSize(tooltipBtnW, 18)
-            btn:SetPoint("TOPLEFT", body, "TOPLEFT", 8 + (index - 1) * (tooltipBtnW + 2), tooltipY)
+            local column = (index - 1) % columns
+            local row = math.floor((index - 1) / columns)
+            btn:SetPoint("TOPLEFT", body, "TOPLEFT", 8 + column * (tooltipBtnW + 4), tooltipY - row * 22)
             btn:SetBackdrop(MakeBackdrop())
             local current = MR.GetWindowLayoutValue and MR:GetWindowLayoutValue("tooltipPosition") or MR.db.profile.tooltipPosition
             local active = (current or "default") == choice.value
@@ -1084,14 +1019,12 @@ function MR:PopulateConfigFrame(f)
         for index, choice in ipairs(tooltipChoices) do
             CreateTooltipPositionButton(choice, index)
         end
-        yOff = yOff - 30
+        yOff = yOff - 52
 
         Gap(4)
-        yOff = OptionsCheckbox(body, yOff,
-            TrackSearch(L["Config_ShowWarbandTooltips"] or "Show Warband Info in Tooltips"),
+        Checkbox(L["Config_ShowWarbandTooltips"] or "Show Warband Info in Tooltips",
             function() return MR.db.profile.showWarbandTooltips ~= false end,
-            function(v) MR.db.profile.showWarbandTooltips = v end,
-            0.24, 0.82, 0.70, 8, nil, cfgFs, true)
+            function(v) MR.db.profile.showWarbandTooltips = v end, 8)
         Gap(4)
         local characterLimitChoices = { { label = L["Config_TooltipAllCharacters"], value = 0 } }
         for count = 1, 70 do
@@ -1102,9 +1035,23 @@ function MR:PopulateConfigFrame(f)
             function(value) MR:SetTooltipCharacterCount(value) end,
             function() return 5 end)
 
+        if not MR.isForever then
+            Gap(8)
+            SectionLabel(L["Config_SectionTooltips"])
+            Checkbox(L["Config_RaresUnitTooltip"],
+                function() return MR.db.profile.raresUnitTooltip ~= false end,
+                function(v) MR.db.profile.raresUnitTooltip = v and true or false end)
+        end
     end
 
     if activePage == "modules" then
+        Checkbox(L["Config_AutoEnableNewModules"] or "Automatically Enable New Modules",
+            function() return MR:ShouldAutoEnableNewModules() end,
+            function(v)
+                MR:SetAutoEnableNewModules(v)
+                MR:PopulateConfigFrame(f)
+            end)
+        Gap(6)
         yOff = Config.BuildModulesPage({
             frame = f,
             body = body,
@@ -1121,7 +1068,7 @@ function MR:PopulateConfigFrame(f)
     end
 
     if activePage == "support" then
-        local function CopyableLinkRow(label, url, accentHex)
+        local function CopyableLinkRow(label, url)
             TrackSearch(label)
             local capLabel = ns.AcquireFontString(body, "pagesText16", "OVERLAY")
             capLabel:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
@@ -1129,9 +1076,10 @@ function MR:PopulateConfigFrame(f)
             capLabel:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, yOff)
             capLabel:SetJustifyH("LEFT")
             capLabel:SetWordWrap(false)
-            capLabel:SetText("|c" .. (accentHex or "ffcfe9e5") .. label .. "|r")
+            capLabel:SetText(label)
+            capLabel:SetTextColor(0.92, 0.94, 0.96)
 
-            yOff = yOff - 14
+            yOff = yOff - cfgFs - 5
 
             local boxBg = ns.AcquireFrame(body, "pagesFrame7", "Frame", "BackdropTemplate")
             boxBg:SetPoint("TOPLEFT", body, "TOPLEFT", 8, yOff)
@@ -1139,7 +1087,7 @@ function MR:PopulateConfigFrame(f)
             boxBg:SetBackdrop(MakeBackdrop())
             ns.HookBackdropFrame(boxBg, "content")
             boxBg:SetBackdropColor(0.05, 0.12, 0.20, 0.95)
-            boxBg:SetBackdropBorderColor(0.18, 0.40, 0.45, 1)
+            ns.RegisterThemedBackdropBorder(boxBg, 0.18, 0.40, 0.45, 1)
             boxBg:EnableMouse(true)
 
             local eb = ns.AcquireFrame(boxBg, "pagesFrame8", "EditBox")
@@ -1147,7 +1095,7 @@ function MR:PopulateConfigFrame(f)
             eb:SetPoint("TOPLEFT", boxBg, "TOPLEFT", 6, -3)
             eb:SetPoint("BOTTOMRIGHT", boxBg, "BOTTOMRIGHT", -6, 3)
             eb:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
-            eb:SetTextColor(0.76, 0.97, 0.94)
+            eb:SetTextColor(ns.ResolveThemeColor(0.76, 0.97, 0.94))
             eb:SetText(url)
             eb:SetCursorPosition(0)
             eb:SetScript("OnEditFocusGained", function(selfEb)
@@ -1162,10 +1110,12 @@ function MR:PopulateConfigFrame(f)
             end)
 
             boxBg:SetScript("OnEnter", function(selfBg)
-                selfBg:SetBackdropBorderColor(0.26, 0.78, 0.72, 1)
+                local r, g, b = ns.ResolveThemeColor(0.26, 0.78, 0.72)
+                selfBg:SetBackdropBorderColor(r, g, b, 1)
             end)
             boxBg:SetScript("OnLeave", function(selfBg)
-                selfBg:SetBackdropBorderColor(0.18, 0.40, 0.45, 1)
+                local r, g, b = ns.ResolveThemeColor(0.18, 0.40, 0.45)
+                selfBg:SetBackdropBorderColor(r, g, b, 1)
             end)
             boxBg:SetScript("OnMouseDown", function()
                 eb:SetFocus()
@@ -1174,19 +1124,18 @@ function MR:PopulateConfigFrame(f)
             yOff = yOff - 28
         end
 
-        SectionLabel(L["Config_SupportUs"] or "Support Us")
-        Gap(2)
+        TrackSearch(L["Config_SupportUs"])
 
         CopyableLinkRow(L["Config_SupportPayPal"] or "PayPal",
-            "https://www.paypal.com/donate/?business=Jhookftw1@hotmail.com", "ff5ea0e0")
+            "https://www.paypal.com/donate/?business=Jhookftw1@hotmail.com")
         CopyableLinkRow(L["Config_SupportBuyMeACoffee"] or "Buy Me a Coffee",
-            "https://www.buymeacoffee.com/azroaddons", "ffffc95c")
+            "https://www.buymeacoffee.com/azroaddons")
         CopyableLinkRow(L["Config_SupportPatreon"] or "Patreon",
-            "https://www.patreon.com/join/AzroAddons", "ffff8a7a")
+            "https://www.patreon.com/join/AzroAddons")
         CopyableLinkRow(L["Config_SupportDiscord"] or "Discord",
-            "https://discord.gg/5jvvmr3bMB", "ff8a93ff")
+            "https://discord.gg/5jvvmr3bMB")
 
-        Gap(4); Divider()
+        Gap(10)
         SectionLabel(L["Config_Translators"] or "Translators")
 
         local translators = {
@@ -1206,17 +1155,19 @@ function MR:PopulateConfigFrame(f)
             local dot = ns.AcquireTexture(row, "pagesTexture19", "ARTWORK")
             dot:SetSize(5, 5)
             dot:SetPoint("LEFT", row, "LEFT", 0, 0)
-            dot:SetColorTexture(0.20, 0.66, 0.63, 0.9)
+            ns.RegisterThemedTexture(dot, 0.20, 0.66, 0.63, 0.9)
 
             local rowFs = ns.AcquireFontString(row, "pagesText17", "OVERLAY")
             rowFs:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
             rowFs:SetPoint("LEFT", row, "LEFT", 10, 0)
             rowFs:SetPoint("RIGHT", row, "RIGHT", 0, 0)
             rowFs:SetJustifyH("LEFT")
-            rowFs:SetWordWrap(false)
-            rowFs:SetText("|cff9fb8c9" .. t.lang .. ":|r  |cff76f7ee" .. t.name .. "|r")
-
-            yOff = yOff - 18
+            rowFs:SetWordWrap(true)
+            rowFs:SetText(t.lang .. ": " .. t.name)
+            rowFs:SetTextColor(0.92, 0.94, 0.96)
+            local height = math.max(16, math.ceil(rowFs:GetStringHeight()))
+            row:SetHeight(height)
+            yOff = yOff - height - 2
         end
 
         Gap(6)
@@ -1226,23 +1177,23 @@ function MR:PopulateConfigFrame(f)
         wanted:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, yOff)
         wanted:SetJustifyH("LEFT")
         wanted:SetWordWrap(true)
-        wanted:SetText("|cffffd27a" .. (L["Config_TranslatorsWanted"] or "Always looking for translators \226\128\148 join our Discord!") .. "|r")
-        yOff = yOff - (2 * (math.max(8, cfgFs - 1) + 4)) - 4
+        wanted:SetText(L["Config_TranslatorsWanted"])
+        wanted:SetTextColor(0.60, 0.71, 0.76)
+        yOff = yOff - math.ceil(wanted:GetStringHeight()) - 4
     end
 
     if activePage == "reset" then
-        SectionLabel(L["RESETS"])
-        Btn(L["Config_ResetEverything"], function()
-            MR:ResetAllSettings()
-            MR:PopulateConfigFrame(f)
-        end)
+        local resetButtonHeight = math.max(32, cfgFs + 14)
+        Gap(4)
         Btn(L["Config_ResetColors"], function()
             MR.db.profile.headerColors = {}
             MR.db.profile.headerBackgroundColors = {}
             MR.db.profile.rowColors = {}
             MR:RefreshUI()
             MR:PopulateConfigFrame(f)
-        end)
+        end, nil, resetButtonHeight)
+
+        Gap(6)
         Btn(L["Config_ResetOrder"], function()
             if MR:IsCharacterWindowLayoutEnabled() then
                 MR.db.char.moduleOrder = {}
@@ -1263,22 +1214,25 @@ function MR:PopulateConfigFrame(f)
             MR._moduleStatsCache = nil
             MR:RefreshUI()
             MR:PopulateConfigFrame(f)
-        end)
+        end, nil, resetButtonHeight)
+
+        Gap(10)
+        yOff = ns.OptionsDivider(body, yOff, 8)
+        Gap(7)
+        Btn(L["Config_ResetEverything"], function()
+            MR:ResetAllSettings()
+            MR:PopulateConfigFrame(f)
+        end, nil, resetButtonHeight)
     end
 
     Gap(8)
     ns.FinishWidgetPool(widgetPool)
 
-    local totalH = math.abs(yOff) + 8
-    local headerHeight = f.RefreshConfigSearch and 58 or 22
-    local maxBodyH = math.max(220, math.min(PANEL_MAX_HEIGHT - headerHeight, (UIParent:GetHeight() or 768) - 120))
+    local totalH = -yOff
     body:SetHeight(totalH)
     bodyParent:SetHeight(totalH)
-    if f.scroll then
-        f:SetHeight(math.min(totalH + headerHeight, maxBodyH + headerHeight))
-        if f.UpdateScrollBar then f.UpdateScrollBar() end
-    else
-        f:SetHeight(totalH)
-    end
-    if f.RefreshConfigSearch then f.RefreshConfigSearch() end
+    f:SetHeight(math.max(320, math.min(580, (UIParent:GetHeight() or 768) - 64)))
+    if pageChanged then f.scroll:SetVerticalScroll(0) end
+    f.UpdateScrollBar()
+    f.RefreshConfigSearch()
 end
