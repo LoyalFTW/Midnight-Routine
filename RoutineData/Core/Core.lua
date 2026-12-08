@@ -246,14 +246,35 @@ local function SumTabs(tabs, itemID)
     return total
 end
 
+local itemsBySnapshot = setmetatable({}, { __mode = "k" })
+
 local function CountUnexpiredItems(snapshot, itemID, now)
     if not snapshot then return 0 end
-    local total = 0
-    for _, tab in pairs(snapshot.tabs or {}) do
-        for _, item in pairs(tab.items or {}) do
-            if item.id == itemID and not RoutineData:IsItemExpired(item, now) then
-                total = total + (tonumber(item.count) or 1)
+    local itemsByID = itemsBySnapshot[snapshot]
+    if not itemsByID then
+        itemsByID = {}
+        for _, tab in pairs(snapshot.tabs or {}) do
+            for _, item in pairs(tab.items or {}) do
+                local id = item.id
+                if type(id) == "number" and id == id then
+                    local items = itemsByID[id]
+                    if not items then
+                        items = {}
+                        itemsByID[id] = items
+                    end
+                    items[#items + 1] = item
+                end
             end
+        end
+        itemsBySnapshot[snapshot] = itemsByID
+    end
+    local items = itemsByID[itemID]
+    if not items then return 0 end
+
+    local total = 0
+    for _, item in ipairs(items) do
+        if not RoutineData:IsItemExpired(item, now) then
+            total = total + (tonumber(item.count) or 1)
         end
     end
     return total
