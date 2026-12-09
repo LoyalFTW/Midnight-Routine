@@ -443,6 +443,9 @@ local function IsMainRowVisible(mod, row)
     if row and (row.hideInMain or (row.isMainVisible and not row.isMainVisible())) then
         return false
     end
+    if row and row.weeklyReward and MR:ShouldHideClaimedWeeklyReward(mod, row) then
+        return false
+    end
     if MR.IsRowVisibleForCharacter then
         return MR:IsRowVisibleForCharacter(mod, row)
     end

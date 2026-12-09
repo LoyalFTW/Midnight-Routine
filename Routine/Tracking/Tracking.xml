@@ -1,3 +1,4 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
     <Script file="Engine/Banks.lua"/>
+    <Script file="Engine/WeeklyRewards.lua"/>
 </Ui>

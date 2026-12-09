@@ -102,9 +102,9 @@ function MR:PopulateConfigFrame(f)
     local function SectionLabel(label)
         yOff = OptionsSectionLabel(body, yOff, TrackSearch(label), 10, math.max(12, cfgFs), math.max(23, cfgFs + 10)) - 2
     end
-    local function Checkbox(label, getVal, setVal, pad)
+    local function Checkbox(label, getVal, setVal, pad, tooltip)
         yOff = OptionsCheckbox(body, yOff, TrackSearch(label), getVal, setVal,
-            0.92, 0.94, 0.96, pad or 4, nil, cfgFs, false, true)
+            0.92, 0.94, 0.96, pad or 4, nil, cfgFs, false, true, tooltip)
     end
     local function Btn(label, onClick, style, height)
         yOff = OptionsBtn(body, yOff, TrackSearch(label), onClick, math.max(192, contentW), 8, cfgFs, style, height)
@@ -443,6 +443,13 @@ function MR:PopulateConfigFrame(f)
                 end
             end)
         if not MR.isForever then
+            Checkbox(L["Config_HideWeekliesAfterFirstReward"],
+                function() return MR.db.profile.hideWeekliesAfterFirstReward end,
+                function(v)
+                    MR.db.profile.hideWeekliesAfterFirstReward = v and true or false
+                    MR:RequestConfigRefresh()
+                    MR:RequestWhatsLeftRefresh()
+                end, nil, L["Config_HideWeekliesAfterFirstReward_Tooltip"])
             Checkbox(L["Config_HideActivitiesWhenWeeklyCompleted"],
                 function() return MR.db.profile.hideActivitiesWhenWeeklyCompleted end,
                 function(v)

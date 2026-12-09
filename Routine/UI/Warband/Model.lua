@@ -1368,7 +1368,8 @@ function MR:GetCharacterMainOverview(charKey)
                 local rows = self.GetOrderedRows and self:GetOrderedRows(mod) or mod.rows
                 local moduleStale = IsStale(mod.resetType)
                 for _, row in ipairs(rows or {}) do
-                    if not row.hideInMain and CountsTowardOverview(self, mod, row) then
+                    if not row.hideInMain and CountsTowardOverview(self, mod, row)
+                        and not (row.weeklyReward and self:ShouldHideClaimedWeeklyReward(mod, row, charKey, charData)) then
                         local visible, enabled
                         if isCurrent then
                             visible = self:IsRowVisibleForCharacter(mod, row, self.db.char)

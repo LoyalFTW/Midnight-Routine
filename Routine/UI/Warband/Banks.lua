@@ -12,9 +12,8 @@ local BANK_CELL_STRIDE = 46
 
 tracking.RegisterCallback(MR, "BankSnapshotChanged", function(_, source)
     local frame = MR.altBoardFrame
-    if frame and frame:IsShown() and frame.bankPane
-        and (frame.bankPane.bankSource == source or frame.bankPane.bankSource == "search")
-        and MR.db and MR.db.profile and MR.db.profile.altBoardView == "banks" then
+    if frame and frame.bankPane and frame.bankPane:IsVisible()
+        and (frame.bankPane.bankSource == source or frame.bankPane.bankSource == "search") then
         MR:RefreshAltBankPane(frame.bankPane)
     end
 end)
@@ -58,13 +57,11 @@ local function MakeSourceButton(parent, label, key, index)
     return button
 end
 
-function MR:CreateAltBankPane(frame, rightPane, tabBar)
-    local pane = CreateFrame("Frame", nil, rightPane, "BackdropTemplate")
-    pane:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -12)
-    pane:SetPoint("BOTTOMRIGHT", rightPane, "BOTTOMRIGHT", -10, 10)
+function MR:CreateAltBankPane(frame, parent)
+    local pane = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    pane:SetAllPoints(parent)
     pane:SetBackdrop(ns.MakeBackdrop())
     Warband.WBApplySurface(pane, "soft")
-    pane:Hide()
     pane.bankSource = "character"
     pane.sourceButtons = {}
     pane.sourceOrder = { "bags", "character" }

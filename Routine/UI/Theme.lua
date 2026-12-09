@@ -1490,9 +1490,9 @@ function ns.OptionsSectionLabel(body, yOff, text, pad, fontSize, height)
     return yOff - height - 3
 end
 
-function ns.OptionsCheckbox(body, yOff, label, getVal, setVal, r, g, b, pad, onRefresh, fontSize, themed, wrapLabel)
+function ns.OptionsCheckbox(body, yOff, label, getVal, setVal, r, g, b, pad, onRefresh, fontSize, themed, wrapLabel, tooltip)
     pad = pad or 8
-    local frame = ns.AcquireFrame(body, "optCheckbox", "CheckButton", "UICheckButtonTemplate")
+    local frame = ns.AcquireFrame(body, tooltip and "optCheckboxWithTooltip" or "optCheckbox", "CheckButton", "UICheckButtonTemplate")
     ns.ThemeCheckButton(frame)
     frame:SetSize(20, 20)
     frame:SetPoint("TOPLEFT", body, "TOPLEFT", pad - 2, yOff)
@@ -1504,6 +1504,12 @@ function ns.OptionsCheckbox(body, yOff, label, getVal, setVal, r, g, b, pad, onR
             onRefresh()
         end
     end)
+    if tooltip then
+        frame:SetScript("OnEnter", function(self)
+            ns.ShowTooltip(self, { text = tooltip, wrap = true })
+        end)
+        frame:SetScript("OnLeave", ns.HideOwnedTooltip)
+    end
 
     local lbl = ns.AcquireFontString(frame, "label", "OVERLAY")
     lbl:SetFont(ns.FONT_ROWS, fontSize or 10, ns.GetFontFlags())

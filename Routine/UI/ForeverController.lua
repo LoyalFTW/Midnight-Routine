@@ -34,8 +34,9 @@ local function Surface()
             scroll = board.bankPane.scroll
             return board, scroll, scroll:GetScrollChild(), "alt"
         end
-        for _, candidate in ipairs({ board.moduleScroll, board.overviewScroll, board.detailScroll, board.leftScroll }) do
-            if candidate:IsVisible() then scroll = candidate break end
+        for _, key in ipairs({ "moduleScroll", "detailScroll", "leftScroll" }) do
+            local candidate = board[key]
+            if candidate and candidate:IsVisible() then scroll = candidate break end
         end
         return board, scroll, scroll and scroll:GetScrollChild(), "alt"
     end

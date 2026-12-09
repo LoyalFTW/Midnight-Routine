@@ -21,6 +21,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
     }
 
     local SEASON_2_AVAILABLE = MR:IsPatchAvailable("12.1.0")
+    local VAULTS_OF_ATAL_UTEK_QUEST_ID = 98232
     if SEASON_2_AVAILABLE then
         SA_ASSIGNMENTS[#SA_ASSIGNMENTS + 1] = {
             quest = 95918,
@@ -68,7 +69,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
 
     if SEASON_2_AVAILABLE then
         UATV_BRANCHES[#UATV_BRANCHES + 1] = {
-            quest = 98232,
+            quest = VAULTS_OF_ATAL_UTEK_QUEST_ID,
             name = L["Unity_VaultsAtalUtek"] or "Midnight: Vaults of Atal'Utek",
         }
     end
@@ -109,6 +110,22 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
         { quest = 92325, name = L["Arcantina_HellscreamsHeritage"] },
         { quest = 92326, name = L["Arcantina_TheFragranceOfTheDunes"] },
         { quest = 92327, name = L["Arcantina_AGenerationalMoment"] },
+    }
+
+    if SEASON_2_AVAILABLE then
+        ARCANTINA_WEEKLIES[#ARCANTINA_WEEKLIES + 1] = { quest = 95779, name = L["Arcantina_MomentsInAMug"] }
+        ARCANTINA_WEEKLIES[#ARCANTINA_WEEKLIES + 1] = { quest = 95780, name = L["Arcantina_HopeForTheOrphans"] }
+        ARCANTINA_WEEKLIES[#ARCANTINA_WEEKLIES + 1] = { quest = 95781, name = L["Arcantina_NoWaxLikeHome"] }
+    end
+
+    local ARCANTINA_WEEKLY_QUEST_IDS = {}
+    for _, variant in ipairs(ARCANTINA_WEEKLIES) do
+        ARCANTINA_WEEKLY_QUEST_IDS[#ARCANTINA_WEEKLY_QUEST_IDS + 1] = variant.quest
+    end
+
+    local SOIREE_WEEKLY_REWARD = {
+        key = "saltherils_soiree",
+        questIds = { 90573, 90574, 90575, 90576 },
     }
 
     local VOID_ASSAULT_WEEKLIES = {
@@ -178,6 +195,15 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
     end
 
     local LOST_LEGENDS_WEEKLY_MASTER = 92713
+    local LOST_LEGENDS_WEEKLY_REWARD = { questIds = {}, turnInQuestIds = {} }
+    for _, variant in ipairs(LOST_LEGENDS_REPEAT_RELICS) do
+        local questIds = LOST_LEGENDS_WEEKLY_REWARD.questIds
+        questIds[#questIds + 1] = variant.quest
+    end
+    for _, variant in ipairs(LOST_LEGENDS_FIRST_TIME_RELICS) do
+        local questIds = LOST_LEGENDS_WEEKLY_REWARD.turnInQuestIds
+        questIds[#questIds + 1] = variant.quest
+    end
     local LOST_LEGENDS_QUEST_IDS = {}
     for _, path in ipairs(LOST_LEGENDS_PATHS) do
         LOST_LEGENDS_QUEST_IDS[#LOST_LEGENDS_QUEST_IDS + 1] = path.master
@@ -764,6 +790,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
             db[mod.key]["halduron_completed_names"] = nil
             db[mod.key]["arcantina_active_name"] = nil
             db[mod.key]["arcantina_active_names"] = nil
+            db[mod.key]["arcantina_active_quests"] = nil
             db[mod.key]["arcantina_completed_name"] = nil
             db[mod.key]["arcantina_completed_names"] = nil
             db[mod.key]["void_assault_active_name"] = nil
@@ -981,11 +1008,14 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
             local completedArcantinaWeeklies, activeArcantinaWeeklies = CollectQuestVariants(ARCANTINA_WEEKLIES)
             if #activeArcantinaWeeklies > 0 then
                 local names = {}
+                local quests = {}
                 for _, variant in ipairs(activeArcantinaWeeklies) do
                     names[#names + 1] = variant.name
+                    quests[#quests + 1] = variant.quest
                 end
                 db[mod.key]["arcantina_active_name"] = names[1]
                 db[mod.key]["arcantina_active_names"] = table.concat(names, " || ")
+                db[mod.key]["arcantina_active_quests"] = table.concat(quests, ",")
             end
 
             if #completedArcantinaWeeklies > 0 then
@@ -1277,6 +1307,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 note     = L["Weekly_VoidAssaults_Note"] or "Complete the active Void Assault weekly in Eversong Woods or Zul'Aman for a Spark of Radiance.",
                 questIds = { 94385, 94386 },
                 patchKey = "12.0.5",
+                weeklyReward = {},
                 completedNameKey = "void_assault_completed_name",
                 activeNameKey = "void_assault_active_name",
                 tooltipFunc = function(tip)
@@ -1484,7 +1515,12 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 note     = L["Weekly_Arcantina_Note"],
                 patchKey = "12.0.0",
                 turnInTracked = true,
-                questIds = { 92319, 92321, 92320, 92322, 92323, 92324, 92325, 92326, 92327 },
+                questIds = ARCANTINA_WEEKLY_QUEST_IDS,
+                weeklyReward = {
+                    perQuest = true,
+                    turnInOnly = true,
+                    activeQuestIdsKey = "arcantina_active_quests",
+                },
                 completedNameKey = "arcantina_completed_name",
                 activeNameKey = "arcantina_active_name",
                 tooltipFunc = function(tip)
@@ -1514,6 +1550,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 note     = L["Weekly_Halduron_Note"],
                 patchKey = "12.0.0",
                 questIds = { 93751, 93752, 93753, 93754, 93755, 93756, 93757, 93758, 95468 },
+                weeklyReward = {},
                 completedNameKey = "halduron_completed_name",
                 activeNameKey = "halduron_active_name",
                 tooltipFunc = function(tip)
@@ -1553,6 +1590,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 max      = 1,
                 patchKey = "12.0.0",
                 questIds = { 89507 },
+                weeklyReward = {},
             },
             {
                 key      = "neighborhood",
@@ -1562,6 +1600,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 patchKey = "12.0.0",
                 turnInTracked = true,
                 questIds = { 95413, 95416, 95438, 95440 },
+                weeklyReward = {},
                 completedNameKey = "neighborhood_completed_name",
                 activeNameKey = "neighborhood_active_name",
             },
@@ -1572,6 +1611,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 patchKey = "12.0.0",
                 turnInTracked = true,
                 questIds = LOST_LEGENDS_QUEST_IDS,
+                weeklyReward = LOST_LEGENDS_WEEKLY_REWARD,
                 completedNameKey = "legends_completed_name",
                 activeNameKey = "legends_active_name",
                 zone = 2413,
@@ -1607,6 +1647,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 patchKey = "12.0.0",
                 turnInTracked = true,
                 questIds = { 89289, 91966 },
+                weeklyReward = SOIREE_WEEKLY_REWARD,
                 completedNameKey = "soiree_completed_name",
                 activeNameKey = "soiree_active_name",
                 tooltipFunc = function(tip)
@@ -1637,7 +1678,8 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 max      = 1,
                 note     = L["Weekly_Fortify_Note"],
                 patchKey = "12.0.0",
-                questIds = { 90573, 90574, 90575, 90576 },
+                questIds = SOIREE_WEEKLY_REWARD.questIds,
+                weeklyReward = SOIREE_WEEKLY_REWARD,
 
                 tooltipFunc = function(tip)
                     local variants = {
@@ -1681,6 +1723,13 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 turnInTracked = true,
                 questIds = UATV_META_QUEST_IDS,
                 branchQuestIds = UATV_BRANCH_QUEST_IDS,
+                weeklyReward = SEASON_2_AVAILABLE and {
+                    questIds = { VAULTS_OF_ATAL_UTEK_QUEST_ID },
+                    applies = function(weekly)
+                        return weekly and weekly.uatv_branch_quest == VAULTS_OF_ATAL_UTEK_QUEST_ID
+                            and (tonumber(weekly.unity_against_void) or 0) < 1
+                    end,
+                } or nil,
                 completedNameKey = "uatv_completed_branch_name",
                 activeNameKey = "uatv_branch_name",
                 activeNameRequiredKey = "uatv_meta_active",
@@ -1764,6 +1813,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 note     = L["Weekly_PurgingVaults_Note"] or "Complete Purging the Vaults after unlocking it on the Coiled Isle.",
                 patchKey = "12.1.0",
                 questIds = { 95520 },
+                weeklyReward = {},
             },
             {
                 key      = "ancient_foe",

@@ -13,6 +13,9 @@ function tracking.API:InstallContent(owner, context)
     self:InstallComponent("Activities", owner, context)
     self:InstallComponent("OmniumFolio", owner, context)
     self:InstallComponent("WeeklyTasks", owner, context)
+    if not owner.isForever then
+        self:InstallComponent("WeeklyRewards", owner, context)
+    end
     self:InstallComponent("PvP", owner, context)
     self:InstallComponent("GreatVault", owner, context)
     self:InstallComponent("Crests", owner, context)

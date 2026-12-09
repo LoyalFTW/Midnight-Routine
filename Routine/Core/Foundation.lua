@@ -112,6 +112,7 @@ local DEFAULTS = {
         keepIconsVisibleInTextMode = true,
         hideStatusBoxes = false,
         hideActivitiesWhenWeeklyCompleted = false,
+        hideWeekliesAfterFirstReward = false,
         keepHeadersVisibleInTextMode = true,
         autoHidePanelHeaders = false,
         width           = 260,
@@ -265,6 +266,7 @@ local DEFAULTS = {
         storyCampaignExpansionEnabled = {},
     },
     global = {
+        weeklyRewardClaims = {},
         customTasks = {},
         customTaskNextId = 1,
         customTaskProgress = {},

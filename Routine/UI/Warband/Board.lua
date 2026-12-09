@@ -35,11 +35,8 @@ local WBUpdateDragTargetFromCursor = Warband.WBUpdateDragTargetFromCursor
 local WBConcentrationText = Warband.WBConcentrationText
 local WBConcentrationLabel = Warband.WBConcentrationLabel
 local WBAltLoginPrompt = Warband.WBAltLoginPrompt
-local WBGetAltBoardView = Warband.WBGetAltBoardView
-local WBSetAltBoardView = Warband.WBSetAltBoardView
 local WBShouldHideCompletedCharacters = Warband.WBShouldHideCompletedCharacters
 local WBCreateScrollArea = Warband.WBCreateScrollArea
-local WBRefreshAltBoardTabs = Warband.WBRefreshAltBoardTabs
 local WBPopulateConcentrationOverview = Warband.WBPopulateConcentrationOverview
 local WBRefreshMainAltPicker = Warband.WBRefreshMainAltPicker
 local WBBuildMainAltPicker = Warband.WBBuildMainAltPicker
@@ -456,7 +453,7 @@ local function EnsureWarbandDetailRow(frame, card, index)
 end
 
 local function RenderWarbandDetailRows(frame)
-    if not frame or not frame.detailScroll then return end
+    if not frame or not frame.detailScroll or not frame.detailScroll:IsVisible() then return end
     frame._detailRowPoolUsed = 0
     for _, card in ipairs(frame._detailCards or {}) do
         if card._rows then
@@ -786,315 +783,10 @@ local function EnsureWarbandConcentrationChip(frame, index)
     return chip
 end
 
-function MR:RefreshWarbandBoard(reuseData)
-    local frame = self.altBoardFrame
-    if not frame then return end
-    self._warbandBoardLastRefreshAt = GetTime and GetTime() or 0
-    frame:SetScale(self.db.profile.scale or 1)
-    local activeView = WBGetAltBoardView()
-
-    if frame.titleText then
-        frame.titleText:SetText(activeView == "banks" and (L["AltBoard_BanksTitle"] or "Alt Board | Banks") or (L["AltBoard_Title"] or "Alt Weekly Board"))
-    end
-    WBRefreshAltBoardTabs(frame)
-    if frame.concentrationTrackerBtn and frame.tabBar and frame.altTabs then
-        local showConcentrationAction = activeView == "concentration"
-        frame.concentrationTrackerBtn:SetShown(showConcentrationAction)
-        local availableWidth = frame.tabBar:GetWidth() - 18 - (showConcentrationAction and 133 or 0)
-        local tabWidth = math.max(80, math.floor(availableWidth / 4))
-        for _, tab in pairs(frame.altTabs) do
-            tab:SetWidth(tabWidth)
-        end
-    end
-
-    if frame.summarySub then
-        frame.summarySub:ClearAllPoints()
-        frame.summarySub:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -(GetSharedHeaderHeight() + 10))
-    end
-    if frame.leftPane then
-        frame.leftPane:ClearAllPoints()
-        frame.leftPane:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -(GetSharedHeaderHeight() + 34))
-        frame.leftPane:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 14)
-        frame.leftPane:SetWidth(238)
-    end
-    if frame.rightPane then
-        frame.leftPane:Show()
-        frame.rightPane:ClearAllPoints()
-        frame.rightPane:SetPoint("TOPLEFT", frame.leftPane, "TOPRIGHT", 14, 0)
-        frame.rightPane:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -14, 14)
-    end
-
-    local reusedData = reuseData and type(frame._data) == "table"
-    local data = reusedData and frame._data or nil
-    if type(data) ~= "table" then
-        data = self:GetWarbandWeeklyData(nil, frame.selectedCharKey or self:GetCurrentCharacterKey())
-        frame._data = data
-    end
-    if reusedData then
-        self._warbandBoardSelectionRefreshCount = (self._warbandBoardSelectionRefreshCount or 0) + 1
-    else
-        self._warbandBoardDataBuildCount = (self._warbandBoardDataBuildCount or 0) + 1
-        if self.RefreshConcentrationTracker then
-            self:RefreshConcentrationTracker(data)
-        end
-    end
-    local searchText = frame.characterSearchText or ""
-    local listData = frame._filteredBoardCharacters or {}
-    frame._filteredBoardCharacters = listData
-    wipe(listData)
-    for _, entry in ipairs(data or {}) do
-        if WBCharacterMatchesSearch(entry, searchText) then
-            listData[#listData + 1] = entry
-        end
-    end
-    local characterSortKey = GetCharacterSortKey()
-    SortBoardCharacters(listData, characterSortKey)
-
-    if not frame.selectedCharKey or not data then
-        frame.selectedCharKey = nil
-    end
-
-    local selected = nil
-    for _, entry in ipairs(data) do
-        if frame.selectedCharKey and entry.key == frame.selectedCharKey then
-            selected = entry
-            break
-        end
-    end
-    if searchText ~= "" and selected and not WBCharacterMatchesSearch(selected, searchText) then
-        selected = listData[1]
-        frame.selectedCharKey = selected and selected.key or nil
-    end
-    if searchText ~= "" and #listData == 0 then
-        selected = nil
-        frame.selectedCharKey = nil
-    end
-    if not selected then
-        if searchText ~= "" and #listData == 0 then
-            frame.selectedCharKey = nil
-        else
-            selected = listData[1] or data[1]
-            frame.selectedCharKey = selected and selected.key or nil
-        end
-    end
-    if selected and not selected._detailsLoaded then
-        local detailData = self:GetWarbandWeeklyData(nil, selected.key, selected.key)
-        local detail = detailData and detailData[1]
-        if detail then
-            for index, entry in ipairs(data) do
-                if entry._detailsLoaded then
-                    entry.modules = nil
-                    entry._detailsLoaded = false
-                end
-                if entry.key == selected.key then
-                    data[index] = detail
-                end
-            end
-            frame._data = data
-            self._warbandBoardDetailBuildCount = (self._warbandBoardDetailBuildCount or 0) + 1
-            return self:RefreshWarbandBoard(true)
-        end
-    end
-
-    frame.charRail._characterDragRows = frame.charRail._characterDragRows or {}
-    wipe(frame.charRail._characterDragRows)
-
-    local totalDone, totalRows, staleCount = 0, 0, 0
-    for _, entry in ipairs(data) do
-        totalDone = totalDone + entry.doneRows
-        totalRows = totalRows + entry.totalRows
-        if entry.stale then
-            staleCount = staleCount + 1
-        end
-    end
-
-    frame.summaryValue:SetText(string.format("%d / %d", totalDone, totalRows))
-    frame.summaryValue:SetTextColor(countColor(totalDone, math.max(totalRows, 1)))
-
-    local summaryText = string.format(L["AltBoard_CharactersTracked"] or "%d chars", #data)
-    local characterGold = GetTrackedCharacterGold()
-    summaryText = summaryText .. " | " .. string.format(L["AltBoard_CharacterGoldTotal"] or "Chars: %s", WBFormatMoney(characterGold))
-    local warbandGold = self.db and self.db.global and self.db.global.warbandGold
-    if not self.isForever and warbandGold ~= nil then
-        summaryText = summaryText
-            .. " | " .. string.format(L["AltBoard_WarbandBankGold"] or "Warband: %s", WBFormatMoney(warbandGold))
-            .. " | " .. string.format(L["AltBoard_TotalGold"] or "Total: %s", WBFormatMoney(characterGold + warbandGold))
-    end
-    frame.summarySub:SetText(summaryText)
-
-    if frame.showHiddenBtn and frame.showHiddenBtn._label then
-        frame.showHiddenBtn._label:SetText(MR.db.profile.altBoardShowHidden and (L["AltBoard_HideHidden"] or "Hide Hidden") or (L["AltBoard_ShowHidden"] or "Show Hidden"))
-        WBStylePillButton(frame.showHiddenBtn, MR.db.profile.altBoardShowHidden == true)
-    end
-    if frame.characterSearchBox and not frame.characterSearchBox:HasFocus() and frame.characterSearchBox:GetText() ~= searchText then
-        frame.characterSearchBox:SetText(searchText)
-    end
-    if frame.characterSortDropdown then
-        frame.characterSortDropdown:Update()
-    end
-    if frame.hideCompletedBtn and frame.hideCompletedBtn._label then
-        frame.hideCompletedBtn._label:SetText(MR.db.profile.altBoardHideCompleted and (L["AltBoard_ShowCompleted"] or "Show Completed") or (L["AltBoard_HideCompleted"] or "Hide Completed"))
-        WBStylePillButton(frame.hideCompletedBtn, MR.db.profile.altBoardHideCompleted == true)
-        frame.hideCompletedBtn:SetShown(activeView == "character")
-        if frame.detailFilterBar then frame.detailFilterBar:SetShown(activeView == "character") end
-    end
-    if frame.concentrationTrackerBtn then
-        WBStylePillButton(frame.concentrationTrackerBtn, false)
-    end
-    if frame.moduleSettingsBtn then
-        WBStylePillButton(frame.moduleSettingsBtn, false)
-    end
-
-    if not selected then
-        if frame.hero then frame.hero:Hide() end
-        if frame.detailFilterBar then frame.detailFilterBar:Hide() end
-        HideUnusedWidgets(frame.heroConcentrationWidgets, 0, ResetCachedWidget)
-        for _, card in ipairs(frame._overviewCards or {}) do card:Hide() end
-        HideUnusedWidgets(frame.charButtons, 0, ResetSelectableWidget)
-        HideUnusedWidgets(frame._detailCards, 0, ResetCachedWidget)
-        if frame.concentrationPane then
-            frame.concentrationPane:SetHeight(44)
-        end
-        if frame.concentrationStatus then
-            frame.concentrationStatus:SetText(WBAltLoginPrompt())
-            frame.concentrationStatus:SetTextColor(0.68, 0.74, 0.84)
-        end
-        if frame.concentrationPane then frame.concentrationPane:Hide() end
-        if frame.detailScroll then frame.detailScroll:Hide() end
-        if frame.modulePane then frame.modulePane:Hide() end
-        if frame.bankPane then frame.bankPane:SetShown(activeView == "banks") end
-        if activeView == "banks" then
-            self:RefreshAltBankPane(frame.bankPane)
-        end
-        if frame.overviewScroll then frame.overviewScroll:SetShown(activeView ~= "banks") end
-        if frame.overviewEmptyLabel then
-            frame.overviewEmptyLabel:SetPoint("TOPLEFT", frame.overviewContent, "TOPLEFT", 8, -6)
-            frame.overviewEmptyLabel:SetPoint("TOPRIGHT", frame.overviewContent, "TOPRIGHT", -8, -6)
-            frame.overviewEmptyLabel:SetText(searchText ~= "" and (L["AltBoard_NoCharacters"] or "No characters found") or (L["AltBoard_ConcentrationNone"] or "No concentration data on tracked characters yet."))
-            frame.overviewEmptyLabel:Show()
-        end
-        if frame.overviewContent then
-            frame.overviewContent:SetHeight(40)
-        end
-        if frame.overviewScrollUpdate then
-            frame.overviewScrollUpdate()
-        end
-        frame.detailContent:SetHeight(1)
-        return
-    end
-
-    for index, entry in ipairs(listData) do
-        local btn = EnsureWarbandCharacterButton(frame, index)
-        local isSelected = (selected.key == entry.key)
-        local sr, sg, sb = WBClassColor(entry)
-        btn._entry = entry
-        btn._selected = isSelected
-        btn._classR, btn._classG, btn._classB = sr, sg, sb
-        if isSelected then
-            btn:SetBackdropColor(0.034 + sr * 0.035, 0.050 + sg * 0.035, 0.070 + sb * 0.035, 0.98)
-            btn:SetBackdropBorderColor(sr * 0.52, sg * 0.52, sb * 0.52, 0.90)
-        else
-            btn:SetBackdropColor(0.018, 0.032, 0.052, 0.90)
-            btn:SetBackdropBorderColor(0.07, 0.12, 0.18, 0.56)
-        end
-
-        btn._accent:SetHeight(isSelected and 2 or 1)
-        local theme = ns.GetInterfaceTheme()
-        local ar, ag, ab = sr, sg, sb
-        if theme then ar, ag, ab = unpack(theme.selectedCardBorder) end
-        btn._accent:SetColorTexture(ar, ag, ab, isSelected and 0.92 or 0.62)
-
-        btn._name:SetFont(ns.FONT_HEADERS, math.max(9, GetFontSize() - 1), GetFontFlags())
-        btn._name:SetText(entry.name)
-        btn._name:SetTextColor(sr, sg, sb)
-        btn._score:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
-        local scoreText = WBMythicScoreText(entry)
-        btn._score:SetText(scoreText)
-        btn._current:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
-        btn._current:SetText(entry.isCurrent and (L["AltBoard_Current"] or "Current") or "")
-        btn._meta:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
-        btn._meta:SetText(GetCharacterDetailsText(entry))
-        btn._gold:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
-        local moneyText = WBFormatMoney(entry.gold)
-        btn._gold:SetText(moneyText)
-        btn._note:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
-        local statusText = WBStatusText(entry)
-        if entry.note and entry.note ~= "" then
-            statusText = entry.note .. "  |  " .. statusText
-        end
-        local str, stg, stb = WBStatusColor(entry)
-        btn._note:SetText(statusText)
-        btn._note:SetTextColor(str, stg, stb)
-        btn._note:Show()
-
-        local hideBtn = btn._hideBtn
-        hideBtn:SetBackdropColor(0.035, 0.060, 0.090, 0.88)
-        hideBtn:SetBackdropBorderColor(0.12, 0.20, 0.26, 0.72)
-        hideBtn._label:SetFont(ns.FONT_HEADERS, 10, GetFontFlags())
-        hideBtn._label:SetText(entry.hidden and "+" or "x")
-        hideBtn._label:SetTextColor(0.78, 0.88, 0.92)
-        hideBtn:SetShown(not entry.isCurrent)
-
-        btn.dragID = entry.key
-        btn._canDrag = characterSortKey == "custom"
-        btn._dragBorderColor[1] = isSelected and sr * 0.52 or 0.07
-        btn._dragBorderColor[2] = isSelected and sg * 0.52 or 0.12
-        btn._dragBorderColor[3] = isSelected and sb * 0.52 or 0.18
-        btn._dragBorderColor[4] = isSelected and 0.90 or 0.56
-        if not entry.isCurrent and btn._canDrag then
-            frame.charRail._characterDragRows[#frame.charRail._characterDragRows + 1] = btn
-        end
-        btn:Show()
-    end
-    HideUnusedWidgets(frame.charButtons, #listData, ResetSelectableWidget)
-
-    frame.charRail:SetHeight(math.max(#listData * (CHARACTER_ROW_HEIGHT + CHARACTER_ROW_GAP), 1))
-    if frame.leftScrollUpdate then
-        frame.leftScrollUpdate()
-    end
-    if activeView == "banks" then
-        if frame.hero then frame.hero:Hide() end
-        if frame.concentrationPane then frame.concentrationPane:Hide() end
-        if frame.detailScroll then frame.detailScroll:Hide() end
-        if frame.overviewScroll then frame.overviewScroll:Hide() end
-        if frame.modulePane then frame.modulePane:Hide() end
-        if frame.bankPane then frame.bankPane:Show() end
-        self:RefreshAltBankPane(frame.bankPane, selected)
-        return
-    end
-
-    if frame.bankPane then frame.bankPane:Hide() end
-
-    if activeView == "modules" then
-        if frame.hero then frame.hero:Hide() end
-        if frame.concentrationPane then frame.concentrationPane:Hide() end
-        if frame.detailScroll then frame.detailScroll:Hide() end
-        if frame.overviewScroll then frame.overviewScroll:Hide() end
-        if frame.modulePane then frame.modulePane:Show() end
-        PopulateWarbandModuleView(frame, selected)
-        return
-    end
-
-    if frame.modulePane then frame.modulePane:Hide() end
-
-    if activeView == "concentration" then
-        if frame.hero then frame.hero:Hide() end
-        if frame.concentrationPane then frame.concentrationPane:Hide() end
-        if frame.detailScroll then frame.detailScroll:Hide() end
-        if frame.overviewScroll then frame.overviewScroll:Show() end
-
-        WBPopulateConcentrationOverview(frame, data)
-        return
-    end
-
-    for _, card in ipairs(frame._overviewCards or {}) do card:Hide() end
-    if frame.overviewEmptyLabel then
-        frame.overviewEmptyLabel:Hide()
-    end
-    if frame.overviewScroll then frame.overviewScroll:Hide() end
-    if frame.hero then frame.hero:Show() end
-    if frame.concentrationPane then frame.concentrationPane:Show() end
-    if frame.detailScroll then frame.detailScroll:Show() end
+local function PopulateWarbandCharacterView(frame, selected)
+    local hideCompleted = MR.db.profile.altBoardHideCompleted == true
+    frame.hideCompletedBtn._label:SetText(hideCompleted and (L["AltBoard_ShowCompleted"] or "Show Completed") or (L["AltBoard_HideCompleted"] or "Hide Completed"))
+    WBStylePillButton(frame.hideCompletedBtn, hideCompleted)
 
     frame.heroName:SetText(selected.name)
     frame.heroScore:SetFont(ns.FONT_ROWS, math.max(10, GetFontSize()), GetFontFlags())
@@ -1111,7 +803,7 @@ function MR:RefreshWarbandBoard(reuseData)
     end
 
     local showHiddenCharacters = MR.db and MR.db.profile and MR.db.profile.altBoardShowHidden == true
-    local concentrationEntries = (not showHiddenCharacters) and type(selected.concentration) == "table" and selected.concentration or nil
+    local concentrationEntries = frame.concentrationPane and not showHiddenCharacters and type(selected.concentration) == "table" and selected.concentration or nil
     local concentrationHeight = 44
     if concentrationEntries and #concentrationEntries > 0 and frame.concentrationPane then
         local labelWidth = 112
@@ -1274,8 +966,389 @@ function MR:RefreshWarbandBoard(reuseData)
     end
 end
 
+local ALT_BOARD_VIEWS = {
+    {
+        key = "character",
+        label = L["AltBoard_TabCharacter"] or "Character",
+        needsCharacterDetails = true,
+        render = PopulateWarbandCharacterView,
+    },
+    {
+        key = "modules",
+        label = L["AltBoard_TabModules"] or "Modules",
+        render = PopulateWarbandModuleView,
+    },
+    {
+        key = "concentration",
+        label = L["AltBoard_TabConcentration"] or "Concentration",
+        retailOnly = true,
+        render = function(frame, _, data)
+            WBPopulateConcentrationOverview(frame, data)
+        end,
+    },
+    {
+        key = "banks",
+        label = L["AltBoard_TabBanks"] or "Banks",
+        allowNoCharacter = true,
+        render = function(frame, selected)
+            MR:RefreshAltBankPane(frame.bankPane, selected)
+        end,
+    },
+}
+
+local function LayoutAltBoardTabs(tabBar, width)
+    if width <= 0 or tabBar.layoutWidth == width then return end
+    tabBar.layoutWidth = width
+
+    local tabHeight, gap = 26, 6
+    local x, y = 0, 0
+    for _, tab in ipairs(tabBar.tabs) do
+        local tabWidth = math.min(tab.preferredWidth, width)
+        if x > 0 and x + tabWidth > width then
+            x = 0
+            y = y + tabHeight + gap
+        end
+        tab:SetSize(tabWidth, tabHeight)
+        ns.SetOneAnchor(tab, "TOPLEFT", tabBar, "TOPLEFT", x, -y)
+        x = x + tabWidth + gap
+    end
+    tabBar:SetHeight(y + tabHeight)
+end
+
+local function CreateAltBoardViews(frame, tabBar, parent)
+    frame.views, frame.viewPages, frame.altTabs = {}, {}, {}
+    tabBar.tabs = frame.altTabs
+
+    for _, view in ipairs(ALT_BOARD_VIEWS) do
+        if not (view.retailOnly and MR.isForever) then
+            local key = view.key
+            frame.views[key] = view
+
+            local page = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+            page:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, -14)
+            page:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -10, 10)
+            page:Hide()
+            frame.viewPages[key] = page
+
+            local tab = CreateFrame("Button", nil, tabBar, "BackdropTemplate")
+            tab:SetBackdrop(MakeBackdrop())
+            ns.HookBackdropFrame(tab, "control")
+            tab.viewKey = key
+
+            local label = tab:CreateFontString(nil, "OVERLAY")
+            label:SetFont(ns.FONT_ROWS, math.max(9, GetFontSize()), GetFontFlags())
+            label:SetText(view.label)
+            tab.preferredWidth = math.max(104, math.ceil(label:GetStringWidth()) + 28)
+            label:SetPoint("LEFT", tab, "LEFT", 10, 0)
+            label:SetPoint("RIGHT", tab, "RIGHT", -10, 0)
+            label:SetWordWrap(false)
+            tab._label = label
+
+            tab:SetScript("OnClick", function()
+                MR.db.profile.altBoardView = key
+                MR:RefreshWarbandBoardSelection()
+            end)
+            tab:SetScript("OnEnter", function(selfTab)
+                WBStylePillButton(selfTab, true)
+            end)
+            tab:SetScript("OnLeave", function(selfTab)
+                local activeView = frame.views[MR.db.profile.altBoardView] or frame.views.character
+                WBStylePillButton(selfTab, activeView.key == key)
+            end)
+            frame.altTabs[#frame.altTabs + 1] = tab
+        end
+    end
+
+    tabBar:SetScript("OnSizeChanged", LayoutAltBoardTabs)
+    LayoutAltBoardTabs(tabBar, tabBar:GetWidth())
+end
+
+function MR:RefreshWarbandBoard(reuseData)
+    local frame = self.altBoardFrame
+    if not frame then return end
+    self._warbandBoardLastRefreshAt = GetTime and GetTime() or 0
+    frame:SetScale(self.db.profile.scale or 1)
+    local activeView = frame.views[self.db.profile.altBoardView] or frame.views.character
+    frame.summarySub:SetHeight(math.max(13, GetFontSize() + 2))
+    local summaryY = -(GetSharedHeaderHeight() + 10)
+    ns.SetTwoAnchors(frame.summarySub,
+        "TOPLEFT", frame, "TOPLEFT", 16, summaryY,
+        "TOPRIGHT", frame, "TOPRIGHT", -16, summaryY)
+
+    local reusedData = reuseData and type(frame._data) == "table"
+    local data = reusedData and frame._data or nil
+    if type(data) ~= "table" then
+        data = self:GetWarbandWeeklyData(nil, frame.selectedCharKey or self:GetCurrentCharacterKey())
+        frame._data = data
+    end
+    if reusedData then
+        self._warbandBoardSelectionRefreshCount = (self._warbandBoardSelectionRefreshCount or 0) + 1
+    else
+        self._warbandBoardDataBuildCount = (self._warbandBoardDataBuildCount or 0) + 1
+        if self.RefreshConcentrationTracker then
+            self:RefreshConcentrationTracker(data)
+        end
+    end
+    local searchText = frame.characterSearchText or ""
+    local listData = frame._filteredBoardCharacters or {}
+    frame._filteredBoardCharacters = listData
+    wipe(listData)
+    for _, entry in ipairs(data or {}) do
+        if WBCharacterMatchesSearch(entry, searchText) then
+            listData[#listData + 1] = entry
+        end
+    end
+    local characterSortKey = GetCharacterSortKey()
+    SortBoardCharacters(listData, characterSortKey)
+
+    if not frame.selectedCharKey or not data then
+        frame.selectedCharKey = nil
+    end
+
+    local selected = nil
+    for _, entry in ipairs(data) do
+        if frame.selectedCharKey and entry.key == frame.selectedCharKey then
+            selected = entry
+            break
+        end
+    end
+    if searchText ~= "" and selected and not WBCharacterMatchesSearch(selected, searchText) then
+        selected = listData[1]
+        frame.selectedCharKey = selected and selected.key or nil
+    end
+    if searchText ~= "" and #listData == 0 then
+        selected = nil
+        frame.selectedCharKey = nil
+    end
+    if not selected then
+        if searchText ~= "" and #listData == 0 then
+            frame.selectedCharKey = nil
+        else
+            selected = listData[1] or data[1]
+            frame.selectedCharKey = selected and selected.key or nil
+        end
+    end
+    if activeView.needsCharacterDetails and selected and not selected._detailsLoaded then
+        local detailData = self:GetWarbandWeeklyData(nil, selected.key, selected.key)
+        local detail = detailData and detailData[1]
+        if detail then
+            for index, entry in ipairs(data) do
+                if entry._detailsLoaded then
+                    entry.modules = nil
+                    entry._detailsLoaded = false
+                end
+                if entry.key == selected.key then
+                    data[index] = detail
+                end
+            end
+            frame._data = data
+            self._warbandBoardDetailBuildCount = (self._warbandBoardDetailBuildCount or 0) + 1
+            return self:RefreshWarbandBoard(true)
+        end
+    end
+
+    frame.charRail._characterDragRows = frame.charRail._characterDragRows or {}
+    wipe(frame.charRail._characterDragRows)
+
+    local totalDone, totalRows, staleCount = 0, 0, 0
+    for _, entry in ipairs(data) do
+        totalDone = totalDone + entry.doneRows
+        totalRows = totalRows + entry.totalRows
+        if entry.stale then
+            staleCount = staleCount + 1
+        end
+    end
+
+    frame.summaryValue:SetText(string.format("%d / %d", totalDone, totalRows))
+    frame.summaryValue:SetTextColor(countColor(totalDone, math.max(totalRows, 1)))
+
+    local summaryText = string.format(L["AltBoard_CharactersTracked"] or "%d chars", #data)
+    local characterGold = GetTrackedCharacterGold()
+    summaryText = summaryText .. " | " .. string.format(L["AltBoard_CharacterGoldTotal"] or "Chars: %s", WBFormatMoney(characterGold))
+    local warbandGold = self.db and self.db.global and self.db.global.warbandGold
+    if not self.isForever and warbandGold ~= nil then
+        summaryText = summaryText
+            .. " | " .. string.format(L["AltBoard_WarbandBankGold"] or "Warband: %s", WBFormatMoney(warbandGold))
+            .. " | " .. string.format(L["AltBoard_TotalGold"] or "Total: %s", WBFormatMoney(characterGold + warbandGold))
+    end
+    frame.summarySub:SetText(summaryText)
+
+    if frame.showHiddenBtn and frame.showHiddenBtn._label then
+        frame.showHiddenBtn._label:SetText(MR.db.profile.altBoardShowHidden and (L["AltBoard_HideHidden"] or "Hide Hidden") or (L["AltBoard_ShowHidden"] or "Show Hidden"))
+        WBStylePillButton(frame.showHiddenBtn, MR.db.profile.altBoardShowHidden == true)
+    end
+    if frame.characterSearchBox and not frame.characterSearchBox:HasFocus() and frame.characterSearchBox:GetText() ~= searchText then
+        frame.characterSearchBox:SetText(searchText)
+    end
+    if frame.characterSortDropdown then
+        frame.characterSortDropdown:Update()
+    end
+
+    local showView = selected ~= nil or activeView.allowNoCharacter == true
+    for key, page in pairs(frame.viewPages) do
+        page:SetShown(key == activeView.key and showView)
+    end
+    for _, tab in ipairs(frame.altTabs) do
+        WBStylePillButton(tab, tab.viewKey == activeView.key)
+    end
+    frame.emptyLabel:SetShown(not showView)
+
+    for index, entry in ipairs(listData) do
+        local btn = EnsureWarbandCharacterButton(frame, index)
+        local isSelected = selected ~= nil and selected.key == entry.key
+        local sr, sg, sb = WBClassColor(entry)
+        btn._entry = entry
+        btn._selected = isSelected
+        btn._classR, btn._classG, btn._classB = sr, sg, sb
+        if isSelected then
+            btn:SetBackdropColor(0.034 + sr * 0.035, 0.050 + sg * 0.035, 0.070 + sb * 0.035, 0.98)
+            btn:SetBackdropBorderColor(sr * 0.52, sg * 0.52, sb * 0.52, 0.90)
+        else
+            btn:SetBackdropColor(0.018, 0.032, 0.052, 0.90)
+            btn:SetBackdropBorderColor(0.07, 0.12, 0.18, 0.56)
+        end
+
+        btn._accent:SetHeight(isSelected and 2 or 1)
+        local theme = ns.GetInterfaceTheme()
+        local ar, ag, ab = sr, sg, sb
+        if theme then ar, ag, ab = unpack(theme.selectedCardBorder) end
+        btn._accent:SetColorTexture(ar, ag, ab, isSelected and 0.92 or 0.62)
+
+        btn._name:SetFont(ns.FONT_HEADERS, math.max(9, GetFontSize() - 1), GetFontFlags())
+        btn._name:SetText(entry.name)
+        btn._name:SetTextColor(sr, sg, sb)
+        btn._score:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
+        local scoreText = WBMythicScoreText(entry)
+        btn._score:SetText(scoreText)
+        btn._current:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
+        btn._current:SetText(entry.isCurrent and (L["AltBoard_Current"] or "Current") or "")
+        btn._meta:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
+        btn._meta:SetText(GetCharacterDetailsText(entry))
+        btn._gold:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
+        local moneyText = WBFormatMoney(entry.gold)
+        btn._gold:SetText(moneyText)
+        btn._note:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
+        local statusText = WBStatusText(entry)
+        if entry.note and entry.note ~= "" then
+            statusText = entry.note .. "  |  " .. statusText
+        end
+        local str, stg, stb = WBStatusColor(entry)
+        btn._note:SetText(statusText)
+        btn._note:SetTextColor(str, stg, stb)
+        btn._note:Show()
+
+        local hideBtn = btn._hideBtn
+        hideBtn:SetBackdropColor(0.035, 0.060, 0.090, 0.88)
+        hideBtn:SetBackdropBorderColor(0.12, 0.20, 0.26, 0.72)
+        hideBtn._label:SetFont(ns.FONT_HEADERS, 10, GetFontFlags())
+        hideBtn._label:SetText(entry.hidden and "+" or "x")
+        hideBtn._label:SetTextColor(0.78, 0.88, 0.92)
+        hideBtn:SetShown(not entry.isCurrent)
+
+        btn.dragID = entry.key
+        btn._canDrag = characterSortKey == "custom"
+        btn._dragBorderColor[1] = isSelected and sr * 0.52 or 0.07
+        btn._dragBorderColor[2] = isSelected and sg * 0.52 or 0.12
+        btn._dragBorderColor[3] = isSelected and sb * 0.52 or 0.18
+        btn._dragBorderColor[4] = isSelected and 0.90 or 0.56
+        if not entry.isCurrent and btn._canDrag then
+            frame.charRail._characterDragRows[#frame.charRail._characterDragRows + 1] = btn
+        end
+        btn:Show()
+    end
+    HideUnusedWidgets(frame.charButtons, #listData, ResetSelectableWidget)
+
+    frame.charRail:SetHeight(math.max(#listData * (CHARACTER_ROW_HEIGHT + CHARACTER_ROW_GAP), 1))
+    if frame.leftScrollUpdate then
+        frame.leftScrollUpdate()
+    end
+    if showView then
+        activeView.render(frame, selected, data)
+    end
+end
+
 function MR:RefreshWarbandBoardSelection()
     self:RefreshWarbandBoard(true)
+end
+
+local function CreateConcentrationOverview(frame, parent)
+    local concentrationTrackerBtn = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    concentrationTrackerBtn:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0)
+    concentrationTrackerBtn:SetBackdrop(MakeBackdrop())
+    ns.HookBackdropFrame(concentrationTrackerBtn, "control")
+    WBStylePillButton(concentrationTrackerBtn, false)
+
+    local concentrationTrackerLabel = concentrationTrackerBtn:CreateFontString(nil, "OVERLAY")
+    concentrationTrackerLabel:SetFont(ns.FONT_ROWS, 9, GetFontFlags())
+    concentrationTrackerLabel:SetPoint("CENTER")
+    concentrationTrackerLabel:SetJustifyH("CENTER")
+    concentrationTrackerLabel:SetText(L["AltBoard_TrackAllConcentration"] or "Concentration Popout")
+    concentrationTrackerBtn:SetSize(math.max(125, math.ceil(concentrationTrackerLabel:GetStringWidth()) + 12), 23)
+    ns.RegisterThemedFontString(concentrationTrackerLabel, 0.70, 0.88, 0.85)
+    concentrationTrackerBtn._label = concentrationTrackerLabel
+
+    concentrationTrackerBtn:SetScript("OnClick", function()
+        MR:ToggleConcentrationTracker()
+    end)
+    concentrationTrackerBtn:SetScript("OnEnter", function(selfBtn)
+        WBStylePillButton(selfBtn, true)
+        concentrationTrackerLabel:SetTextColor(1, 1, 1)
+    end)
+    concentrationTrackerBtn:SetScript("OnLeave", function(selfBtn)
+        WBStylePillButton(selfBtn, false)
+    end)
+
+    local overviewScroll, overviewContent, overviewScrollUpdate = WBCreateScrollArea(
+        parent,
+        { "TOPLEFT", parent, "TOPLEFT", 0, -33 },
+        { "BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0 }
+    )
+    overviewContent:SetSize(520, 1)
+
+    local overviewEmptyLabel = overviewContent:CreateFontString(nil, "OVERLAY")
+    overviewEmptyLabel:SetFont(ns.FONT_ROWS, math.max(9, GetFontSize()), GetFontFlags())
+    overviewEmptyLabel:SetJustifyH("LEFT")
+    overviewEmptyLabel:SetTextColor(0.68, 0.74, 0.84)
+    overviewEmptyLabel:Hide()
+
+    frame.overviewScroll = overviewScroll
+    frame.overviewScrollUpdate = overviewScrollUpdate
+    frame.overviewContent = overviewContent
+    frame.overviewEmptyLabel = overviewEmptyLabel
+end
+
+local function CreateCharacterConcentrationPane(frame, parent, hero)
+    local concentrationPane = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    concentrationPane:SetPoint("TOPLEFT", hero, "BOTTOMLEFT", 0, -10)
+    concentrationPane:SetPoint("TOPRIGHT", hero, "BOTTOMRIGHT", 0, -10)
+    concentrationPane:SetHeight(44)
+    concentrationPane:SetBackdrop(MakeBackdrop())
+    WBApplySurface(concentrationPane, "soft")
+
+    local concentrationAccent = concentrationPane:CreateTexture(nil, "ARTWORK")
+    concentrationAccent:SetPoint("TOPLEFT")
+    concentrationAccent:SetPoint("TOPRIGHT")
+    concentrationAccent:SetHeight(1)
+    ns.RegisterThemedTexture(concentrationAccent, 0.50, 0.42, 0.72, 0.95)
+
+    local concentrationTitle = concentrationPane:CreateFontString(nil, "OVERLAY")
+    concentrationTitle:SetFont(ns.FONT_HEADERS, math.max(9, GetFontSize()), GetFontFlags())
+    concentrationTitle:SetPoint("LEFT", concentrationPane, "LEFT", 14, 0)
+    concentrationTitle:SetWidth(102)
+    concentrationTitle:SetJustifyH("LEFT")
+    concentrationTitle:SetText(WBConcentrationLabel())
+    ns.RegisterThemedFontString(concentrationTitle, 0.78, 0.76, 0.92)
+
+    local concentrationStatus = concentrationPane:CreateFontString(nil, "OVERLAY")
+    concentrationStatus:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
+    concentrationStatus:SetPoint("LEFT", concentrationTitle, "RIGHT", 10, 0)
+    concentrationStatus:SetPoint("RIGHT", concentrationPane, "RIGHT", -12, 0)
+    concentrationStatus:SetJustifyH("LEFT")
+    concentrationStatus:SetTextColor(0.70, 0.78, 0.88)
+
+    frame.concentrationPane = concentrationPane
+    frame.concentrationStatus = concentrationStatus
+    return concentrationPane
 end
 
 function MR:ToggleWarbandBoard()
@@ -1330,13 +1403,22 @@ function MR:ToggleWarbandBoard()
         local summarySub = frame:CreateFontString(nil, "OVERLAY")
         summarySub:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
         summarySub:SetPoint("TOPLEFT", frame, "TOPLEFT", 16, -(headerHeight + 10))
+        summarySub:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -16, -(headerHeight + 10))
+        summarySub:SetHeight(math.max(13, GetFontSize() + 2))
+        summarySub:SetJustifyH("LEFT")
+        summarySub:SetWordWrap(false)
         summarySub:SetTextColor(0.58, 0.67, 0.76)
         summarySub:SetText("")
 
         CloseButton(titleBar, function() frame:Hide() end)
 
+        local tabBar = CreateFrame("Frame", nil, frame)
+        tabBar:SetPoint("TOPLEFT", summarySub, "BOTTOMLEFT", -2, -10)
+        tabBar:SetPoint("TOPRIGHT", summarySub, "BOTTOMRIGHT", 2, -10)
+        tabBar:SetHeight(26)
+
         local leftPane = CreateFrame("Frame", nil, frame, "BackdropTemplate")
-        leftPane:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, -(headerHeight + 34))
+        leftPane:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -10)
         leftPane:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 14, 14)
         leftPane:SetWidth(238)
         leftPane:SetBackdrop(MakeBackdrop())
@@ -1494,82 +1576,22 @@ function MR:ToggleWarbandBoard()
         rightPane:SetBackdrop(MakeBackdrop())
         WBApplySurface(rightPane, "panel")
 
-        local tabBar = CreateFrame("Frame", nil, rightPane)
-        tabBar:SetPoint("TOPLEFT", rightPane, "TOPLEFT", 14, -14)
-        tabBar:SetPoint("TOPRIGHT", rightPane, "TOPRIGHT", -14, -14)
-        tabBar:SetHeight(26)
+        CreateAltBoardViews(frame, tabBar, rightPane)
 
-        local function CreateAltBoardTab(label, viewKey)
-            local btn = CreateFrame("Button", nil, tabBar, "BackdropTemplate")
-            btn:SetSize(94, 23)
-            btn:SetBackdrop(MakeBackdrop())
-            ns.HookBackdropFrame(btn, "control")
-            btn:SetScript("OnClick", function()
-                WBSetAltBoardView(viewKey)
-                MR:RefreshWarbandBoardSelection()
-            end)
-            btn:SetScript("OnEnter", function(selfBtn)
-                if WBGetAltBoardView() ~= viewKey then
-                    WBStylePillButton(selfBtn, true)
-                    if selfBtn._label then
-                        selfBtn._label:SetTextColor(1, 1, 1)
-                    end
-                end
-            end)
-            btn:SetScript("OnLeave", function()
-                WBRefreshAltBoardTabs(frame)
-            end)
+        local emptyLabel = rightPane:CreateFontString(nil, "OVERLAY")
+        emptyLabel:SetFont(ns.FONT_ROWS, math.max(9, GetFontSize()), GetFontFlags())
+        emptyLabel:SetPoint("TOPLEFT", rightPane, "TOPLEFT", 22, -22)
+        emptyLabel:SetText(L["AltBoard_NoCharacters"] or "No characters found")
+        emptyLabel:SetTextColor(0.68, 0.74, 0.84)
+        emptyLabel:Hide()
 
-            local lbl = btn:CreateFontString(nil, "OVERLAY")
-            lbl:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
-            lbl:SetPoint("CENTER", btn, "CENTER", 0, 0)
-            lbl:SetText(label)
-            btn._label = lbl
-            return btn
+        local characterPage = frame.viewPages.character
+        if frame.viewPages.concentration then
+            CreateConcentrationOverview(frame, frame.viewPages.concentration)
         end
-
-        local characterTab = CreateAltBoardTab(L["AltBoard_TabCharacter"] or "Character", "character")
-        characterTab:SetPoint("LEFT", tabBar, "LEFT", 0, 0)
-
-        local modulesTab = CreateAltBoardTab(L["AltBoard_TabModules"] or "Modules", "modules")
-        modulesTab:SetPoint("LEFT", characterTab, "RIGHT", 6, 0)
-
-        local concentrationTab = CreateAltBoardTab(L["AltBoard_TabConcentration"] or "Concentration", "concentration")
-        concentrationTab:SetPoint("LEFT", modulesTab, "RIGHT", 6, 0)
-
-        local banksTab = CreateAltBoardTab(L["AltBoard_TabBanks"] or "Banks", "banks")
-        banksTab:SetPoint("LEFT", concentrationTab, "RIGHT", 6, 0)
-
-        local concentrationTrackerBtn = CreateFrame("Button", nil, tabBar, "BackdropTemplate")
-        concentrationTrackerBtn:SetSize(125, 23)
-        concentrationTrackerBtn:SetPoint("RIGHT", tabBar, "RIGHT", 0, 0)
-        concentrationTrackerBtn:SetBackdrop(MakeBackdrop())
-        ns.HookBackdropFrame(concentrationTrackerBtn, "control")
-        WBStylePillButton(concentrationTrackerBtn, false)
-
-        local concentrationTrackerLabel = concentrationTrackerBtn:CreateFontString(nil, "OVERLAY")
-        concentrationTrackerLabel:SetFont(ns.FONT_ROWS, 9, GetFontFlags())
-        concentrationTrackerLabel:SetPoint("LEFT", concentrationTrackerBtn, "LEFT", 6, 0)
-        concentrationTrackerLabel:SetPoint("RIGHT", concentrationTrackerBtn, "RIGHT", -6, 0)
-        concentrationTrackerLabel:SetJustifyH("CENTER")
-        concentrationTrackerLabel:SetText(L["AltBoard_TrackAllConcentration"] or "Concentration Popout")
-        ns.RegisterThemedFontString(concentrationTrackerLabel, 0.70, 0.88, 0.85)
-        concentrationTrackerBtn._label = concentrationTrackerLabel
-
-        concentrationTrackerBtn:SetScript("OnClick", function()
-            MR:ToggleConcentrationTracker()
-        end)
-        concentrationTrackerBtn:SetScript("OnEnter", function(selfBtn)
-            WBStylePillButton(selfBtn, true)
-            concentrationTrackerLabel:SetTextColor(1, 1, 1)
-        end)
-        concentrationTrackerBtn:SetScript("OnLeave", function(selfBtn)
-            WBStylePillButton(selfBtn, false)
-        end)
-
-        local hero = CreateFrame("Frame", nil, rightPane, "BackdropTemplate")
-        hero:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -14)
-        hero:SetPoint("TOPRIGHT", tabBar, "BOTTOMRIGHT", 0, -14)
+        local hero = CreateFrame("Frame", nil, characterPage, "BackdropTemplate")
+        hero:SetPoint("TOPLEFT", characterPage, "TOPLEFT", 0, 0)
+        hero:SetPoint("TOPRIGHT", characterPage, "TOPRIGHT", -4, 0)
         hero:SetHeight(54)
         hero:SetBackdrop(MakeBackdrop())
         WBApplySurface(hero, "raised")
@@ -1599,37 +1621,14 @@ function MR:ToggleWarbandBoard()
         heroMeta:SetJustifyH("LEFT")
         heroMeta:SetTextColor(0.70, 0.78, 0.86)
 
-        local concentrationPane = CreateFrame("Frame", nil, rightPane, "BackdropTemplate")
-        concentrationPane:SetPoint("TOPLEFT", hero, "BOTTOMLEFT", 0, -10)
-        concentrationPane:SetPoint("TOPRIGHT", hero, "BOTTOMRIGHT", 0, -10)
-        concentrationPane:SetHeight(44)
-        concentrationPane:SetBackdrop(MakeBackdrop())
-        WBApplySurface(concentrationPane, "soft")
+        local detailHeaderBottom = hero
+        if frame.viewPages.concentration then
+            detailHeaderBottom = CreateCharacterConcentrationPane(frame, characterPage, hero)
+        end
 
-        local concentrationAccent = concentrationPane:CreateTexture(nil, "ARTWORK")
-        concentrationAccent:SetPoint("TOPLEFT")
-        concentrationAccent:SetPoint("TOPRIGHT")
-        concentrationAccent:SetHeight(1)
-        ns.RegisterThemedTexture(concentrationAccent, 0.50, 0.42, 0.72, 0.95)
-
-        local concentrationTitle = concentrationPane:CreateFontString(nil, "OVERLAY")
-        concentrationTitle:SetFont(ns.FONT_HEADERS, math.max(9, GetFontSize()), GetFontFlags())
-        concentrationTitle:SetPoint("LEFT", concentrationPane, "LEFT", 14, 0)
-        concentrationTitle:SetWidth(102)
-        concentrationTitle:SetJustifyH("LEFT")
-        concentrationTitle:SetText(WBConcentrationLabel())
-        ns.RegisterThemedFontString(concentrationTitle, 0.78, 0.76, 0.92)
-
-        local concentrationStatus = concentrationPane:CreateFontString(nil, "OVERLAY")
-        concentrationStatus:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
-        concentrationStatus:SetPoint("LEFT", concentrationTitle, "RIGHT", 10, 0)
-        concentrationStatus:SetPoint("RIGHT", concentrationPane, "RIGHT", -12, 0)
-        concentrationStatus:SetJustifyH("LEFT")
-        concentrationStatus:SetTextColor(0.70, 0.78, 0.88)
-
-        local detailFilterBar = CreateFrame("Frame", nil, rightPane)
-        detailFilterBar:SetPoint("TOPLEFT", concentrationPane, "BOTTOMLEFT", 0, -10)
-        detailFilterBar:SetPoint("TOPRIGHT", concentrationPane, "BOTTOMRIGHT", 0, -10)
+        local detailFilterBar = CreateFrame("Frame", nil, characterPage)
+        detailFilterBar:SetPoint("TOPLEFT", detailHeaderBottom, "BOTTOMLEFT", 0, -10)
+        detailFilterBar:SetPoint("TOPRIGHT", detailHeaderBottom, "BOTTOMRIGHT", 0, -10)
         detailFilterBar:SetHeight(22)
 
         local hideCompletedBtn = CreateFrame("Button", nil, detailFilterBar, "BackdropTemplate")
@@ -1713,9 +1712,9 @@ function MR:ToggleWarbandBoard()
         end)
 
         local detailScroll, detailContent, detailScrollUpdate = WBCreateScrollArea(
-            rightPane,
+            characterPage,
             { "TOPLEFT", detailFilterBar, "BOTTOMLEFT", 0, -8 },
-            { "BOTTOMRIGHT", rightPane, "BOTTOMRIGHT", -10, 10 }
+            { "BOTTOMRIGHT", characterPage, "BOTTOMRIGHT", 0, 0 }
         )
         detailContent:SetSize(520, 1)
         local detailEmptyLabel = detailContent:CreateFontString(nil, "OVERLAY")
@@ -1724,26 +1723,9 @@ function MR:ToggleWarbandBoard()
         detailEmptyLabel:SetTextColor(0.68, 0.74, 0.84)
         detailEmptyLabel:Hide()
 
-        local overviewScroll, overviewContent, overviewScrollUpdate = WBCreateScrollArea(
-            rightPane,
-            { "TOPLEFT", tabBar, "BOTTOMLEFT", 0, -12 },
-            { "BOTTOMRIGHT", rightPane, "BOTTOMRIGHT", -10, 10 }
-        )
-        overviewContent:SetSize(520, 1)
-        overviewScroll:Hide()
-
-        local overviewEmptyLabel = overviewContent:CreateFontString(nil, "OVERLAY")
-        overviewEmptyLabel:SetFont(ns.FONT_ROWS, math.max(9, GetFontSize()), GetFontFlags())
-        overviewEmptyLabel:SetJustifyH("LEFT")
-        overviewEmptyLabel:SetTextColor(0.68, 0.74, 0.84)
-        overviewEmptyLabel:Hide()
-
-        local modulePane = CreateFrame("Frame", nil, rightPane, "BackdropTemplate")
-        modulePane:SetPoint("TOPLEFT", tabBar, "BOTTOMLEFT", 0, -12)
-        modulePane:SetPoint("BOTTOMRIGHT", rightPane, "BOTTOMRIGHT", -10, 10)
+        local modulePane = frame.viewPages.modules
         modulePane:SetBackdrop(MakeBackdrop())
         WBApplySurface(modulePane, "soft")
-        modulePane:Hide()
 
         local moduleAccent = modulePane:CreateTexture(nil, "ARTWORK")
         moduleAccent:SetPoint("TOPLEFT", modulePane, "TOPLEFT", 0, 0)
@@ -1801,7 +1783,7 @@ function MR:ToggleWarbandBoard()
         )
         moduleContent:SetSize(520, 1)
 
-        self:CreateAltBankPane(frame, rightPane, tabBar)
+        self:CreateAltBankPane(frame, frame.viewPages.banks)
 
         frame.charButtons = {}
         frame.charRail = charRail
@@ -1811,12 +1793,7 @@ function MR:ToggleWarbandBoard()
         frame.detailScrollUpdate = detailScrollUpdate
         frame.detailContent = detailContent
         frame.detailEmptyLabel = detailEmptyLabel
-        frame.detailFilterBar = detailFilterBar
-        frame.overviewScroll = overviewScroll
-        frame.overviewScrollUpdate = overviewScrollUpdate
-        frame.overviewContent = overviewContent
-        frame.overviewEmptyLabel = overviewEmptyLabel
-        frame.modulePane = modulePane
+        frame.emptyLabel = emptyLabel
         frame.moduleScroll = moduleScroll
         frame.moduleContent = moduleContent
         frame.moduleScrollUpdate = moduleScrollUpdate
@@ -1825,36 +1802,22 @@ function MR:ToggleWarbandBoard()
         detailScroll:HookScript("OnSizeChanged", function() RenderWarbandDetailRows(frame) end)
         frame.moduleScore = moduleScore
         frame.moduleScope = moduleScope
-        frame.moduleSettingsBtn = moduleSettingsBtn
         frame.summaryValue = summaryValue
         frame.summarySub = summarySub
-        frame.hero = hero
         frame.heroName = heroName
         frame.heroScore = heroScore
         frame.heroMeta = heroMeta
         frame.heroConcentrationWidgets = {}
-        frame.concentrationPane = concentrationPane
-        frame.concentrationTitle = concentrationTitle
-        frame.concentrationStatus = concentrationStatus
-        frame.concentrationTrackerBtn = concentrationTrackerBtn
-        frame.leftPane = leftPane
         frame.showHiddenBtn = showHiddenBtn
         frame.characterSearchBox = searchBox
         frame.characterSortDropdown = sortDropdown
         frame.hideCompletedBtn = hideCompletedBtn
-        frame.heroNoteLabel = heroNoteLabel
         frame.heroNoteBox = heroNoteBox
         frame.titleText = title
         frame.leftLabel = leftLabel
         frame.showHiddenLabel = showHiddenLabel
         frame.hideCompletedLabel = hideCompletedLabel
-        frame.tabBar = tabBar
-        frame.altTabs = {
-            character = characterTab,
-            modules = modulesTab,
-            concentration = concentrationTab,
-            banks = banksTab,
-        }
+        frame.heroNoteLabel = heroNoteLabel
         frame.rightPane = rightPane
 
         frame:SetScript("OnShow", function()

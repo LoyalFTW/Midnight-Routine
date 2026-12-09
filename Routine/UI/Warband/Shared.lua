@@ -542,14 +542,6 @@ local function WBAltLoginPrompt()
     return L["AltBoard_LoginAltPrompt"] or "Log into an alt for it to show here."
 end
 
-local function WBGetAltBoardView()
-    local view = MR and MR.db and MR.db.profile and MR.db.profile.altBoardView
-    if view == "concentration" or view == "modules" or view == "banks" then
-        return view
-    end
-    return "character"
-end
-
 local function WBMythicScoreText(entry)
     local score = entry and tonumber(entry.mythicPlusScore)
     if score == nil then
@@ -571,12 +563,6 @@ local function WBFormatMoney(copper)
     return string.format("|cffffd56a%s|r|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:1:0|t |cffc7d0d9%02d|r|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:1:0|t |cffce9467%02d|r|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:1:0|t", amount, silver, copperRemainder)
 end
 
-local function WBSetAltBoardView(view)
-    if MR and MR.db and MR.db.profile then
-        MR.db.profile.altBoardView = (view == "concentration" or view == "modules" or view == "banks") and view or "character"
-    end
-end
-
 local function WBShouldHideCompletedCharacters()
     return MR
         and MR.db
@@ -591,18 +577,6 @@ local function WBCreateScrollArea(parent, topLeftAnchor, bottomRightAnchor)
         thumbColor = { 0.24, 0.72, 0.72, 0.80 },
     })
     return scroll, content, update, track
-end
-
-local function WBRefreshAltBoardTabs(frame)
-    if not frame or not frame.altTabs then
-        return
-    end
-
-    local activeView = WBGetAltBoardView()
-    for viewKey, tab in pairs(frame.altTabs) do
-        local active = viewKey == activeView
-        WBStylePillButton(tab, active)
-    end
 end
 
 local function ConfigureConcentrationDragSurface(content)
@@ -1357,11 +1331,8 @@ local Warband = {
     WBSetConcentrationTrackerCharacterHidden = WBSetConcentrationTrackerCharacterHidden,
     WBApplyConcentrationTrackerTheme = WBApplyConcentrationTrackerTheme,
     WBAltLoginPrompt = WBAltLoginPrompt,
-    WBGetAltBoardView = WBGetAltBoardView,
-    WBSetAltBoardView = WBSetAltBoardView,
     WBShouldHideCompletedCharacters = WBShouldHideCompletedCharacters,
     WBCreateScrollArea = WBCreateScrollArea,
-    WBRefreshAltBoardTabs = WBRefreshAltBoardTabs,
     WBPopulateConcentrationOverview = WBPopulateConcentrationOverview,
     WBRefreshMainAltPicker = WBRefreshMainAltPicker,
     WBBuildMainAltPicker = WBBuildMainAltPicker,

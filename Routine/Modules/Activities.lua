@@ -461,6 +461,7 @@ tracking.installers["Activities"] = function(owner, context)
                 note          = L["Act_Stormarion_Note"],
                 patchKey      = "12.0.0",
                 questIds      = { 90962 },
+                weeklyReward  = {},
                 timerEpoch    = 1772370083,
                 timerInterval = 1800,
                 timerDuration = 900,

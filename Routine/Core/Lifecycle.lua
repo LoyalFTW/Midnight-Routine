@@ -1154,6 +1154,11 @@ function MR:OnEnable()
     }, 2, "OnQuestDataChanged")
 
     listenBucket({
+        "PLAYER_ENTERING_WORLD",
+        "QUEST_LOG_UPDATE",
+    }, 2, "OnWeeklyRewardQuestDataChanged")
+
+    listenBucket({
         "CRITERIA_UPDATE",
         "ACHIEVEMENT_EARNED",
     }, 0.25, "OnRareProgressChanged")
@@ -1192,6 +1197,7 @@ function MR:OnEnable()
     listen("LOOT_OPENED",              "OnDelveLootReady")
     listen("QUEST_TURNED_IN",          "OnQuestTurnedIn")
     listen("QUEST_TURNED_IN",          "OnQuestTurnInCompletion")
+    listen("QUEST_TURNED_IN",          "OnWeeklyRewardQuestTurnedIn")
     listen("QUEST_ACCEPTED",           "OnQuestAccepted")
     listen("QUEST_REMOVED",            "OnQuestRemoved")
     listen("BAG_UPDATE_DELAYED",       "OnBagUpdateDelayed")

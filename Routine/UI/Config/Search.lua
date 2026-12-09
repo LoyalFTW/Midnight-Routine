@@ -55,7 +55,10 @@ local function BuildIndex()
     Group("tracking", "Config_SectionCompletion")
     Add("Config_HideWhenCompleted", "completed tasks")
     Add("Config_HideCurrenciesWhenCompleted", "currency")
-    if not MR.isForever then Add("Config_HideActivitiesWhenWeeklyCompleted", "completed weekly tasks") end
+    if not MR.isForever then
+        Add("Config_HideActivitiesWhenWeeklyCompleted", "completed weekly tasks")
+        Add("Config_HideWeekliesAfterFirstReward", "warband alts claimed reward weekly")
+    end
     Group("windows", "Config_FrameBehavior")
     AddOptions("Config_LockFrame Config_AutoHidePanelHeaders Config_PeekOnHover Config_WindowPriority")
     Group("windows", "Config_WindowVisibility")
