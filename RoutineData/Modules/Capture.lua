@@ -81,6 +81,22 @@ local function CountTabs(tabs)
 end
 
 local bagContainers, bagSnapshot, dirtyBags
+local bagCountsByTab = setmetatable({}, { __mode = "k" })
+
+local function CountBags(tabs)
+    local combined = {}
+    for _, tab in ipairs(tabs) do
+        local counts = bagCountsByTab[tab]
+        if not counts then
+            counts = CountTab(tab)
+            bagCountsByTab[tab] = counts
+        end
+        for id, count in pairs(counts) do
+            combined[id] = (combined[id] or 0) + count
+        end
+    end
+    return combined
+end
 
 local function CollectBags(previous, dirty)
     local bagIndex = Enum and Enum.BagIndex or {}
@@ -242,7 +258,7 @@ function RoutineData:CaptureBags(useDirtyBags)
     if not tabs then return end
     local now = Now()
     local record = self:GetCharacterRecord(charKey, true)
-    record.bags = CountTabs(tabs)
+    record.bags = CountBags(tabs)
     record.classFile = select(2, UnitClass("player")) or record.classFile
     record.updatedAt.bags = now
     local snapshot = { tabs = tabs, updatedAt = now }

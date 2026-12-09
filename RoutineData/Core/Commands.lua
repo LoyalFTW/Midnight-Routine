@@ -51,7 +51,7 @@ local function PrintItem(argument)
         return
     end
     local counts = API.GetItemCounts(itemID)
-    RoutineData:Print(string.format(L["Cmd_ItemTotal"], itemID, API.GetTotalItemCount(itemID)))
+    RoutineData:Print(string.format(L["Cmd_ItemTotal"], itemID, ns.SumItemCounts(counts)))
     for _, entry in ipairs(counts.characters) do
         print(string.format("  %s  %s: %d  %s: %d  %s: %d  %s: %d  %s: %d", entry.key, L["Tooltip_Bags"], entry.bags, L["Tooltip_Bank"], entry.bank, L["Tooltip_Mail"], entry.mail, L["Tooltip_Equipped"], entry.equipped, L["Tooltip_Auctions"], entry.auctions))
     end

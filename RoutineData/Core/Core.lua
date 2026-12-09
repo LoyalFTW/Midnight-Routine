@@ -366,8 +366,7 @@ function API.GetCurrencyCounts(currencyID)
     return result
 end
 
-function API.GetTotalItemCount(itemID)
-    local counts = API.GetItemCounts(itemID)
+function ns.SumItemCounts(counts)
     local total = counts.warband
     for _, entry in ipairs(counts.characters) do
         total = total + entry.bags + entry.bank + entry.mail + entry.equipped + entry.auctions
@@ -376,6 +375,10 @@ function API.GetTotalItemCount(itemID)
         total = total + entry.count
     end
     return total
+end
+
+function API.GetTotalItemCount(itemID)
+    return ns.SumItemCounts(API.GetItemCounts(itemID))
 end
 
 -- Lifecycle ------------------------------------------------------------------
