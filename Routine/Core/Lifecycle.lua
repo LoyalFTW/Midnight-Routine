@@ -1153,10 +1153,14 @@ function MR:OnEnable()
         "QUEST_COMPLETE",
     }, 2, "OnQuestDataChanged")
 
-    listenBucket({
-        "PLAYER_ENTERING_WORLD",
-        "QUEST_LOG_UPDATE",
-    }, 2, "OnWeeklyRewardQuestDataChanged")
+    if handlerExists("OnWeeklyRewardQuestDataChanged") then
+        self._weeklyRewardEventController = self._weeklyRewardEventController
+            or Foundry:RequireModule("Events", 2):New(addonName .. ":WeeklyRewards")
+        self:RegisterBucketEvent({
+            "PLAYER_ENTERING_WORLD",
+            "QUEST_LOG_UPDATE",
+        }, 2, "OnWeeklyRewardQuestDataChanged", self._weeklyRewardEventController)
+    end
 
     listenBucket({
         "CRITERIA_UPDATE",

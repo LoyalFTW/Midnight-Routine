@@ -1600,7 +1600,7 @@ tracking.installers["WeeklyTasks"] = function(owner, context)
                 patchKey = "12.0.0",
                 turnInTracked = true,
                 questIds = { 95413, 95416, 95438, 95440 },
-                weeklyReward = {},
+                weeklyReward = { warbandComplete = true },
                 completedNameKey = "neighborhood_completed_name",
                 activeNameKey = "neighborhood_active_name",
             },

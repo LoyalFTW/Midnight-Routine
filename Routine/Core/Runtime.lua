@@ -83,16 +83,20 @@ end
 function MR:UnregisterAllEvents()
     self._eventHandlers = nil
     self._eventController:UnregisterAll()
+    for bucket in pairs(self._buckets) do
+        self:UnregisterBucket(bucket)
+    end
 end
 
-function MR:RegisterBucketEvent(events, interval, callback)
+function MR:RegisterBucketEvent(events, interval, callback, controller)
     local fn, bindSelf = ResolveCallback(self, callback)
     if not fn then
         error("MidnightRoutine:RegisterBucketEvent missing callback", 2)
     end
 
     local callbackLabel = CallbackLabel(callback, 4)
-    local bucket = self._eventController:RegisterBucket({
+    local eventController = controller or self._eventController
+    local bucket = eventController:RegisterBucket({
         events = events,
         interval = interval,
         handler = function()

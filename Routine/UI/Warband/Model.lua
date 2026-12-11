@@ -102,8 +102,10 @@ function MR:GetRowWarbandStatuses(modKey, rowKey, rowMax, expanded, row)
     local isCustomTask = modKey == "custom_tasks" or (row and row.progressModuleKey == "custom_tasks")
     local progressKey = isCustomTask and "custom_tasks" or (row and row.progressModuleKey) or modKey
     local isSharedTask = isCustomTask and type(rowKey) == "string" and rowKey:match("^shared_task_%d+$") ~= nil
-    local isAccountComplete = isSharedTask and row and row.accountWideComplete == true
-    local accountValue = isAccountComplete and self.GetProgress and tonumber(self:GetProgress("custom_tasks", rowKey)) or nil
+    local warbandProgress = row and row.weeklyReward and self:GetWarbandWeeklyProgress(row)
+    local isAccountComplete = warbandProgress or (isSharedTask and row and row.accountWideComplete == true)
+    local accountValue = warbandProgress
+        or (isAccountComplete and self.GetProgress and tonumber(self:GetProgress("custom_tasks", rowKey)))
     if row and row.resetType == "none" then
         resetAt = 0
     elseif isCustomTask and row then
@@ -859,8 +861,9 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                                     rowResetAt = self.GetLastDailyTimestamp and self:GetLastDailyTimestamp() or 0
                                 end
                                 local rowStale = rowResetAt > 0 and lastSyncAt > 0 and lastSyncAt < rowResetAt
-                                local value = row.accountWideComplete
-                                    and (tonumber(accountProgress and accountProgress[row.key]) or 0)
+                                local warbandProgress = row.weeklyReward and self:GetWarbandWeeklyProgress(row)
+                                local value = warbandProgress
+                                    or (row.accountWideComplete and (tonumber(accountProgress and accountProgress[row.key]) or 0))
                                     or (rowStale and 0 or tonumber(progressSource[row.key]) or 0)
                                 local maxValue = tonumber(row.max) or 0
                                 if row.trackWeeklyEarned then
@@ -870,7 +873,9 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                                 local complete = (row.trackWeeklyEarned or not row.noMax) and maxValue > 0 and value >= maxValue
                                 if moduleEntry then
                                     local displayValue
-                                    if row.countText and not stale and snapshot.isCurrent then
+                                    if warbandProgress then
+                                        displayValue = L["Weekly_CompletedByWarband"]
+                                    elseif row.countText and not stale and snapshot.isCurrent then
                                         displayValue = row.countText
                                     elseif complete and row.completedNameKey and not stale and modProgress[row.completedNameKey] then
                                         displayValue = modProgress[row.completedNameKey]
@@ -1383,6 +1388,9 @@ function MR:GetCharacterMainOverview(charKey)
                             local value = tonumber(self:GetProgress(progressKey, row.key, charKey)) or 0
                             if row.resetType ~= "none" and (moduleStale or (row.resetType and IsStale(row.resetType))) then
                                 value = 0
+                            end
+                            if row.weeklyReward then
+                                value = self:GetWarbandWeeklyProgress(row) or value
                             end
                             local maxValue = tonumber(row.max) or 0
                             local complete

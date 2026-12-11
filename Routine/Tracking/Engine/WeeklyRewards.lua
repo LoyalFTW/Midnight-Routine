@@ -49,11 +49,10 @@ tracking.installers.WeeklyRewards = function(MR)
         return false
     end
 
-    local function RefreshRewardVisibility()
-        if MR.db.profile.hideWeekliesAfterFirstReward then
-            tracking:Fire("StatsInvalidated")
-            tracking:Fire("DataChanged")
-        end
+    local function RefreshRewardSurfaces()
+        tracking:Fire("StatsInvalidated")
+        tracking:Fire("DataChanged")
+        tracking:Fire("WarbandBoardRefreshRequested")
     end
 
     local backfilledWeek
@@ -99,7 +98,7 @@ tracking.installers.WeeklyRewards = function(MR)
         end
 
         if changed then
-            RefreshRewardVisibility()
+            RefreshRewardSurfaces()
         end
     end
 
@@ -109,13 +108,23 @@ tracking.installers.WeeklyRewards = function(MR)
 
         local claims = GetClaims(self:GetCurrentWeekKey(), true)
         if claims and SaveClaim(claims, key, self:GetCurrentCharacterKey()) then
-            RefreshRewardVisibility()
+            RefreshRewardSurfaces()
+        end
+    end
+
+    function MR:GetWarbandWeeklyProgress(row)
+        local reward = row.weeklyReward
+        if not (reward and reward.warbandComplete) then return nil end
+
+        local claims = GetClaims(self:GetCurrentWeekKey(), false)
+        if claims and claims[reward.key or row.key] then
+            return row.max
         end
     end
 
     function MR:ShouldHideClaimedWeeklyReward(mod, row, charKey, character)
         local reward = row.weeklyReward
-        if not (reward and self.db.profile.hideWeekliesAfterFirstReward) then return false end
+        if not reward or reward.warbandComplete or not self.db.profile.hideWeekliesAfterFirstReward then return false end
 
         local week = self:GetCurrentWeekKey()
         local claims = GetClaims(week, false)
@@ -156,6 +165,7 @@ tracking.installers.WeeklyRewards = function(MR)
     tracking.RegisterCallback(MR, "ResetApplied", function(_, resetType)
         if resetType == "weekly" then
             MR:OnWeeklyRewardQuestDataChanged()
+            tracking:Fire("WarbandBoardRefreshRequested")
         end
     end)
 end

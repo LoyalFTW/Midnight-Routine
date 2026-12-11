@@ -47,6 +47,15 @@ local SetOneAnchor = ns.SetOneAnchor
 
 local SetTwoAnchors = ns.SetTwoAnchors
 
+local function GetRowProgressModuleKey(mod, row)
+    return row and row.progressModuleKey or (mod and mod.key)
+end
+
+local function GetMainRowProgress(mod, row)
+    local warbandProgress = row.weeklyReward and MR:GetWarbandWeeklyProgress(row)
+    return warbandProgress or MR:GetProgress(GetRowProgressModuleKey(mod, row), row.key)
+end
+
 local function SetWidthIfChanged(region, width)
     if region._mrLayoutWidth ~= width then
         region:SetWidth(width)
@@ -141,7 +150,7 @@ local function MainRowOnEnter(selfRow)
             end
             local max = tonumber(row.max)
             if data.mod and row.key and max and max > 0 and not row.control then
-                local value = tonumber(MR:GetProgress(row.progressModuleKey or data.mod.key, row.key)) or 0
+                local value = tonumber(GetMainRowProgress(data.mod, row)) or 0
                 local progress = row.noMax and tostring(value) or string.format("%d/%d", value, max)
                 tooltip:AddLine(progress, 0.65, 0.90, 1)
             end
@@ -316,7 +325,7 @@ local function MainStatusButtonOnEnter(selfBtn)
                 tooltip:AddLine(row.note, 0.7, 0.7, 0.7, true)
             end
             if max and max > 0 then
-                local value = tonumber(MR:GetProgress(progressModuleKey, row.key)) or 0
+                local value = tonumber(GetMainRowProgress(data.mod, row)) or 0
                 tooltip:AddLine(row.noMax and tostring(value) or string.format("%d/%d", value, max), 0.65, 0.90, 1)
             end
             tooltip:AddLine(" ")
@@ -452,10 +461,6 @@ local function IsMainRowVisible(mod, row)
     return not row.isVisible or row.isVisible()
 end
 
-local function GetRowProgressModuleKey(mod, row)
-    return row and row.progressModuleKey or (mod and mod.key)
-end
-
 local function GetReservedTextWidth(rowFrame, desiredWidth)
     local rowWidth = rowFrame:GetWidth() or 0
     local minimumLabelWidth = math.max(40, GetFontSize() * 4)
@@ -548,7 +553,7 @@ local function ShouldRenderMainRowGroupHeader(self, mod, rows, group, hideComple
 
     for _, row in ipairs(rows or {}) do
         if IsMainRowInGroup(mod, row, group) and MR:IsRowEnabled(mod.key, row.key) then
-        local done = MR:GetProgress(GetRowProgressModuleKey(mod, row), row.key)
+            local done = GetMainRowProgress(mod, row)
             local rowComplete = self:IsRowComplete(mod, row, done)
             if ShouldRenderMainRow(row, rowComplete, hideComplete) then
                 return true
@@ -579,7 +584,7 @@ local function RenderMainGroupedRows(self, card, mod, rows, hideComplete, yOff, 
         lastGroup = group
 
         if rowVisible and MR:IsRowEnabled(mod.key, row.key) then
-            local done = MR:GetProgress(GetRowProgressModuleKey(mod, row), row.key)
+            local done = GetMainRowProgress(mod, row)
             local rowComplete = self:IsRowComplete(mod, row, done)
             if ShouldRenderMainRow(row, rowComplete, hideComplete) then
                 local rowFrame, nextY, rowId = buildRowFunc(row, done, yOff)
@@ -620,7 +625,7 @@ local function CountMainGroupedRows(self, mod, rows, hideComplete, isOpen)
                 groupState.hasDisabledRow = true
             end
             if enabled then
-                local done = MR:GetProgress(GetRowProgressModuleKey(mod, row), row.key)
+                local done = GetMainRowProgress(mod, row)
                 local rowComplete = self:IsRowComplete(mod, row, done)
                 if not row.control then
                     totalRows = totalRows + 1
@@ -1187,6 +1192,10 @@ local function GetMainFrameProgressModule(modKey)
 end
 
 local function GetMainFrameRowCount(row)
+    if row.weeklyReward and MR:GetWarbandWeeklyProgress(row) then
+        return L["Weekly_CompletedByWarband"], { 0.4, 0.85, 0.4 }
+    end
+
     if MR.IsMainAltViewActive and MR:IsMainAltViewActive() then
         return nil, nil
     end
