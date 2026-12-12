@@ -231,14 +231,104 @@ local function CollectEquipped()
     return tab
 end
 
+local function ForeverGuildScope()
+    local rules = Enum and Enum.GameRule
+    local isActive = C_GameRules and C_GameRules.IsGameRuleActive
+    local region = GetCurrentRegion and GetCurrentRegion()
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    if not (rules and isActive and region and region > 0 and faction and faction ~= "") then return nil end
+
+    local hardcore = rules.HardcoreRuleset and isActive(rules.HardcoreRuleset)
+    local pvp = rules.PvPRuleset and isActive(rules.PvPRuleset)
+    local rp = rules.RPRuleset and isActive(rules.RPRuleset)
+    local ruleset = "Normal"
+    if hardcore then
+        ruleset = "Hardcore"
+    elseif rp then
+        ruleset = pvp and "RPPvP" or "RP"
+    elseif pvp then
+        ruleset = "PvP"
+    end
+    return table.concat({ "forever", region, ruleset, faction }, ":")
+end
+
 local function CurrentGuildIdentity()
     if not GetGuildInfo then return nil end
     local guildName, _, _, guildRealm = GetGuildInfo("player")
     if not guildName then return nil end
+    if RoutineData.isForever then
+        local scope = ForeverGuildScope()
+        if scope then return guildName, nil, scope .. ":" .. guildName end
+        return nil
+    end
     local realm = guildRealm or (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName())
     if not realm then return nil end
     realm = realm:gsub("%s+", "")
     return guildName, realm, realm .. ":" .. guildName
+end
+
+local function MergeGuildTab(guild, index, counts, updatedAt)
+    if guild.tabs[index] and updatedAt <= (guild.tabUpdatedAt[index] or 0) then return end
+    guild.tabs[index] = counts
+    guild.tabUpdatedAt[index] = updatedAt
+    guild.updatedAt = math.max(guild.updatedAt or 0, updatedAt)
+end
+
+local function TakeLegacyGuild(db, oldKey, guildKey)
+    local formerGuild = db.guilds[oldKey]
+    if not formerGuild then return nil end
+    if formerGuild.migratingTo == nil then
+        formerGuild.migratingTo = guildKey
+    elseif formerGuild.migratingTo ~= guildKey then
+        formerGuild.migratingTo = false
+    end
+    for _, memberGuild in pairs(db.characterGuilds) do
+        if memberGuild == oldKey then return nil end
+    end
+    db.guilds[oldKey] = nil
+    if formerGuild.migratingTo == guildKey then return formerGuild end
+end
+
+local function IsLegacyGuildKey(key, guildName)
+    return type(key) == "string" and not key:match("^forever:") and key:match("^[^:]*:(.+)$") == guildName
+end
+
+local function UpdateGuildMembership(self, charKey, guildName, guildKey)
+    local db = self.db
+    local oldKey = db.characterGuilds[charKey]
+    db.characterGuilds[charKey] = guildKey
+    if not self.isForever then return end
+    local oldMembership = IsLegacyGuildKey(oldKey, guildName)
+    if not oldMembership and oldKey ~= guildKey then return end
+
+    local snapshot = db.snapshots.guildBanks[charKey]
+    local snapshotKey = snapshot and snapshot.guildKey
+    local migrateSnapshot = IsLegacyGuildKey(snapshotKey, guildName)
+    local formerGuild = oldMembership and TakeLegacyGuild(db, oldKey, guildKey)
+    local snapshotGuild = migrateSnapshot and snapshotKey ~= oldKey and TakeLegacyGuild(db, snapshotKey, guildKey)
+    if not (migrateSnapshot or formerGuild or snapshotGuild) then return end
+
+    local guild = db.guilds[guildKey] or { name = guildName, tabs = {} }
+    db.guilds[guildKey] = guild
+    guild.tabUpdatedAt = guild.tabUpdatedAt or {}
+    if migrateSnapshot then
+        snapshot.guildKey = guildKey
+        snapshot.realm = nil
+        snapshot.tabs = snapshot.tabs or {}
+        for index, tab in pairs(snapshot.tabs) do
+            if not tab.uncaptured then
+                MergeGuildTab(guild, index, CountTab(tab), tab.updatedAt or snapshot.updatedAt or 0)
+            end
+        end
+    end
+    for _, legacyGuild in ipairs({ formerGuild or false, snapshotGuild or false }) do
+        if legacyGuild then
+            for index, counts in pairs(legacyGuild.tabs or {}) do
+                local updatedAt = legacyGuild.tabUpdatedAt and legacyGuild.tabUpdatedAt[index]
+                MergeGuildTab(guild, index, counts, updatedAt or legacyGuild.updatedAt or 0)
+            end
+        end
+    end
 end
 
 -- Capture ----------------------------------------------------------------------
@@ -319,9 +409,9 @@ end
 function RoutineData:RefreshCharacterGuild()
     local charKey = self:GetCurrentCharacterKey()
     if not charKey then return end
-    local _, _, guildKey = CurrentGuildIdentity()
+    local guildName, _, guildKey = CurrentGuildIdentity()
     if guildKey then
-        self.db.characterGuilds[charKey] = guildKey
+        UpdateGuildMembership(self, charKey, guildName, guildKey)
     elseif IsInGuild and not IsInGuild() then
         self.db.characterGuilds[charKey] = false
     else
@@ -360,7 +450,7 @@ function RoutineData:CaptureGuildBank(readItems)
     local numTabs = GetNumGuildBankTabs()
     if not numTabs or numTabs <= 0 then return end
 
-    self.db.characterGuilds[charKey] = guildKey
+    UpdateGuildMembership(self, charKey, guildName, guildKey)
     local guild = self.db.guilds[guildKey]
     if not guild then
         guild = { tabs = {} }
