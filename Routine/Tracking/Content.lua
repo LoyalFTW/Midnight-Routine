@@ -33,6 +33,7 @@ function tracking.API:InstallContent(owner, context)
         forever.rareZoneNames = tracking.Forever.rareZoneNames
         forever.rareCatalog = tracking.Forever.rareCatalog
         self:InstallComponent("ForeverProfessions", owner, context)
+        self:InstallComponent("ForeverProfessionCooldowns", owner, context)
         self:InstallComponent("ForeverReputations", owner, context)
         self:InstallComponent("ForeverRares", owner, context)
         self:InstallComponent("ForeverBootstrap", owner, context)

@@ -4,10 +4,7 @@ local MR = ns.MR
 local Warband = assert(ns.WarbandBoardInternal, "UI/Warband/Shared.lua must load first")
 local WBState = Warband.state
 local L = Warband.L
-local MakeBackdrop = ns.MakeBackdrop
 local StyledFrame = ns.StyledFrame
-local TitleBar = ns.TitleBar
-local CloseButton = ns.CloseButton
 local OptionsGap = ns.OptionsGap
 local OptionsDivider = ns.OptionsDivider
 local OptionsSectionLabel = ns.OptionsSectionLabel
@@ -24,35 +21,60 @@ local WBIsConcentrationTrackerCompact = Warband.WBIsConcentrationTrackerCompact
 local WBSetConcentrationTrackerCompact = Warband.WBSetConcentrationTrackerCompact
 local WBIsConcentrationTrackerCharacterHidden = Warband.WBIsConcentrationTrackerCharacterHidden
 local WBSetConcentrationTrackerCharacterHidden = Warband.WBSetConcentrationTrackerCharacterHidden
-local WBApplyConcentrationTrackerTheme = Warband.WBApplyConcentrationTrackerTheme
 local WBCreateScrollArea = Warband.WBCreateScrollArea
 local WBPopulateConcentrationTracker = Warband.WBPopulateConcentrationTracker
 local ResetCachedWidget = ns.ResetCachedWidget
 
 function MR:RefreshConcentrationTracker(data)
-    if self.concentrationTrackerFrame and self.concentrationTrackerFrame:IsShown() then
-        WBPopulateConcentrationTracker(self.concentrationTrackerFrame, data)
+    local popout = self.concentrationTrackerFrame
+    local main = self.mainConcentrationPane
+    local showPopout = popout and popout:IsShown()
+    local showMain = main and main:IsVisible()
+    if not showPopout and not showMain then return end
+    data = data or self:GetWarbandWeeklyData(nil, false)
+    if showPopout then WBPopulateConcentrationTracker(popout, data) end
+    if showMain then
+        main.data = self.db.profile.altBoardShowHidden and self:GetWarbandWeeklyData(false, false) or data
+        main:RenderConcentration()
     end
 end
 
-local function WBCreateHeaderButton(parent, icon, normalColor, hoverBg, hoverBorder, tooltipText, onClick)
-    local size = icon.size or 18
-    return ns.HeaderButton(parent, {
-        size = size,
-        texture = icon.tex,
-        text = icon.text,
-        iconSize = icon.tex and (size - 4) or nil,
-        fontSize = math.max(8, size - 7),
-        color = normalColor,
-        themed = true,
-        hoverColor = { 1, 1, 1 },
-        hoverBackground = { hoverBg[1], hoverBg[2], hoverBg[3], 1 },
-        hoverBorder = { hoverBorder[1], hoverBorder[2], hoverBorder[3], 1 },
-        tooltip = tooltipText,
-        onClick = onClick,
-    })
+function MR:CreateMainConcentrationPane(frame)
+    frame.embeddedConcentration = true
+    local scroll, content, update = WBCreateScrollArea(frame,
+        { "TOPLEFT", frame, "TOPLEFT", 4, -2 },
+        { "BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2 })
+    frame.scroll, frame.content, frame.scrollUpdate = scroll, content, update
+    local empty = content:CreateFontString(nil, "OVERLAY")
+    empty:SetFont(ns.FONT_ROWS, GetFontSize(), GetFontFlags())
+    empty:SetJustifyH("LEFT")
+    empty:SetWordWrap(true)
+    ns.RegisterThemedFontString(empty, 0.68, 0.74, 0.84)
+    frame.emptyLabel = empty
+    function frame:RenderConcentration()
+        if not self.data then return end
+        local selected = MR:UpdateMainAltTrackerCharacterScope(self.data)
+        WBPopulateConcentrationTracker(self, selected and { selected } or self.data)
+    end
+    local function Refresh()
+        frame.data = self:GetWarbandWeeklyData(false, false)
+        frame:RenderConcentration()
+    end
+    function frame:RefreshCharacterScope()
+        scroll:SetVerticalScroll(0)
+        self:RenderConcentration()
+    end
+    scroll:HookScript("OnSizeChanged", function() frame:RenderConcentration() end)
+    frame:SetScript("OnShow", function()
+        Refresh()
+        frame.ticker = C_Timer.NewTicker(30, Refresh)
+    end)
+    frame:SetScript("OnHide", function()
+        if frame.ticker then frame.ticker:Cancel() end
+        frame.ticker, frame.data = nil, nil
+    end)
+    self.mainConcentrationPane = frame
 end
-
 local WBHideConcentrationTrackerOptions
 
 local function WBApplyConcentrationTrackerLayout(frame)
@@ -62,7 +84,7 @@ local function WBApplyConcentrationTrackerLayout(frame)
 
     local minimized = GetWindowLayoutValue("concentrationTrackerMinimized") == true
     local headerHeight = math.max(24, GetFontSize() + 11)
-    WBApplyConcentrationTrackerTheme(frame)
+    Warband.WBApplyTrackerTheme(frame, WBGetConcentrationTrackerAlpha())
     if frame.titleBar then
         MR:SetPanelHeaderHeight(frame.titleBar, headerHeight)
     end
@@ -123,93 +145,24 @@ function MR:ToggleConcentrationTracker()
         local savedSize = GetWindowLayoutValue("concentrationTrackerSize")
         frame:SetSize((savedSize and savedSize.width) or 440, (savedSize and savedSize.height) or 520)
         frame:SetScale(self.db.profile.scale or 1)
-        local pos = GetWindowLayoutValue("concentrationTrackerPosition")
-        if pos and pos.point then
-            frame:SetPoint(pos.point, UIParent, pos.relPoint or pos.point, pos.x or 0, pos.y or 0)
-        else
-            frame:SetPoint("CENTER", UIParent, "CENTER", 260, 10)
-        end
-
-        local titleBar = TitleBar(frame, math.max(24, GetFontSize() + 11))
-        titleBar:SetBackdropColor(0.04, 0.11, 0.20, 1)
-        titleBar:SetScript("OnDragStart", function()
-            if not (MR.db and MR.db.profile and MR.db.profile.locked) then
-                frame:StartMoving()
-            end
-        end)
-        titleBar:SetScript("OnDragStop", function()
-            frame:StopMovingOrSizing()
-            local pt, _, rp, x, y = frame:GetPoint()
-            SetWindowLayoutValue("concentrationTrackerPosition", { point = pt, relPoint = rp, x = x, y = y })
-        end)
-
-        local title = titleBar:CreateFontString(nil, "OVERLAY")
-        title:SetFont(ns.FONT_HEADERS, math.max(8, GetFontSize() - 2), GetFontFlags())
-        title:SetPoint("LEFT", titleBar, "LEFT", 10, 0)
-        title:SetPoint("RIGHT", titleBar, "RIGHT", -100, 0)
-        title:SetJustifyH("LEFT")
-        title:SetText(L["AltBoard_ConcentrationTrackerTitle"] or "Alt Concentration")
-        ns.RegisterThemedFontString(title, 0.92, 0.97, 1.0)
-
-        local closeBtn = CloseButton(titleBar, function()
-            MR:HideConcentrationTracker()
-        end, {
-            size = 18,
-            tooltip = L["Close"],
-        })
-
-        local minBtn = WBCreateHeaderButton(
-            titleBar,
-            { text = "-", size = 18 },
-            {0.80, 0.84, 0.88},
-            {0.10, 0.17, 0.24},
-            {0.32, 0.58, 0.72},
-            L["Minimize"],
-            function()
+        ns.RestoreManagedFramePos(frame, "concentrationTrackerPosition", 260, 10)
+        local titleBar = Warband.WBCreateTrackerHeader(frame, {
+            title = L["AltBoard_ConcentrationTrackerTitle"] or "Alt Concentration",
+            positionKey = "concentrationTrackerPosition",
+            onClose = function() MR:HideConcentrationTracker() end,
+            onMinimize = function()
                 SetWindowLayoutValue("concentrationTrackerMinimized", GetWindowLayoutValue("concentrationTrackerMinimized") ~= true)
                 WBApplyConcentrationTrackerLayout(frame)
-            end
-        )
-        minBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
-
-        local cfgBtn = WBCreateHeaderButton(
-            titleBar,
-            { tex = "Interface\\Buttons\\UI-OptionsButton", size = 18 },
-            {0.92, 0.76, 0.24},
-            {0.18, 0.14, 0.05},
-            {0.98, 0.82, 0.24},
-            L["Options"],
-            function() MR:ToggleConcentrationTrackerConfig() end
-        )
-        cfgBtn:SetPoint("RIGHT", minBtn, "LEFT", -4, 0)
-
-        if MR.ApplyPanelHeaderAutoHide then MR:ApplyPanelHeaderAutoHide(frame, titleBar) end
-
-        local refreshBtn = WBCreateHeaderButton(
-            titleBar,
-            { tex = "Interface\\Buttons\\UI-RefreshButton", size = 18 },
-            {0.70, 0.88, 0.85},
-            {0.06, 0.18, 0.16},
-            {0.25, 0.85, 0.72},
-            L["CurrencyBrowser_Refresh"] or "Refresh",
-            function()
-                if MR.RefreshPlayerProfessions then
-                    MR:RefreshPlayerProfessions()
-                end
-                if MR.RefreshProfessionConcentration then
-                    MR:RefreshProfessionConcentration()
-                end
+            end,
+            onOptions = function() MR:ToggleConcentrationTrackerConfig() end,
+            onRefresh = function()
+                if MR.RefreshPlayerProfessions then MR:RefreshPlayerProfessions() end
+                if MR.RefreshProfessionConcentration then MR:RefreshProfessionConcentration() end
                 WBPopulateConcentrationTracker(frame)
-            end
-        )
-        refreshBtn:SetPoint("RIGHT", cfgBtn, "LEFT", -4, 0)
+            end,
+        })
+        frame.summary = Warband.WBCreateTrackerSummary(frame)
 
-        local summary = frame:CreateFontString(nil, "OVERLAY")
-        summary:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
-        summary:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", 14, -6)
-        summary:SetPoint("TOPRIGHT", titleBar, "BOTTOMRIGHT", -14, -6)
-        summary:SetJustifyH("LEFT")
-        summary:SetTextColor(0.64, 0.74, 0.84)
 
         local scroll, content, scrollUpdate, scrollTrack = WBCreateScrollArea(
             frame,
@@ -294,17 +247,11 @@ function MR:ToggleConcentrationTracker()
             dragger:SetScript("OnUpdate", nil)
         end)
 
-        frame.titleBar = titleBar
-        frame.summary = summary
-        frame.refreshBtn = refreshBtn
         frame.scroll = scroll
         frame.content = content
         frame.scrollUpdate = scrollUpdate
         frame.scrollTrack = scrollTrack
         frame.emptyLabel = emptyLabel
-        frame.closeBtn = closeBtn
-        frame.minBtn = minBtn
-        frame.cfgBtn = cfgBtn
         frame.dragger = dragger
         frame.widgets = {}
         frame:SetScript("OnHide", function()
@@ -357,34 +304,9 @@ function MR:EnsureConcentrationTrackerShown()
 end
 
 function MR:BuildConcentrationTrackerConfigFrame()
-    local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    f:SetWidth(300)
-    self:RegisterPriorityFrame(f)
-    f:SetFrameLevel(40)
-    f:SetClampedToScreen(true)
-    f:SetMovable(true)
-    f:SetBackdrop(MakeBackdrop())
-    if ns.HookBackdropFrame then ns.HookBackdropFrame(f) end
-    f:SetBackdropColor(0.03, 0.07, 0.12, 0.98)
-    f:SetBackdropBorderColor(0.18, 0.40, 0.45, 1)
-    f:Hide()
-
-    local tbar = TitleBar(f, 22)
-    tbar:SetBackdropColor(0.04, 0.11, 0.20, 1)
-    tbar:SetScript("OnDragStart", function() f:StartMoving() end)
-    tbar:SetScript("OnDragStop", function() f:StopMovingOrSizing() end)
-
-    local title = tbar:CreateFontString(nil, "OVERLAY")
-    title:SetFont(ns.FONT_HEADERS, 10, GetFontFlags())
-    title:SetPoint("LEFT", tbar, "LEFT", 8, 0)
-    title:SetPoint("RIGHT", tbar, "RIGHT", -28, 0)
-    title:SetJustifyH("LEFT")
-    title:SetText(L["Options"] or "Options")
-    ns.RegisterThemedFontString(title, 0.92, 0.97, 1.0)
-
-    CloseButton(tbar, function() f:Hide() end)
-    return f
+    return Warband.WBCreateTrackerOptionsFrame()
 end
+
 
 function MR:PopulateConcentrationTrackerConfigFrame(f)
     if not f then
@@ -465,9 +387,7 @@ function MR:PopulateConcentrationTrackerConfigFrame(f)
                 function() return not WBIsConcentrationTrackerCharacterHidden(charEntry.key) end,
                 function(value)
                     WBSetConcentrationTrackerCharacterHidden(charEntry.key, not value)
-                    if MR.concentrationTrackerFrame then
-                        WBPopulateConcentrationTracker(MR.concentrationTrackerFrame)
-                    end
+                    MR:RefreshConcentrationTracker()
                 end,
                 0.78, 0.86, 0.95)
         end
@@ -502,16 +422,5 @@ function MR:ToggleConcentrationTrackerConfig()
     end
 
     self:PopulateConcentrationTrackerConfigFrame(WBState.concentrationTrackerConfigFrame)
-    WBState.concentrationTrackerConfigFrame:ClearAllPoints()
-    if self.concentrationTrackerFrame and self.concentrationTrackerFrame:IsShown() then
-        WBState.concentrationTrackerConfigFrame:SetPoint("TOPLEFT", self.concentrationTrackerFrame, "TOPRIGHT", 4, 0)
-    else
-        WBState.concentrationTrackerConfigFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-    end
-    WBState.concentrationTrackerConfigFrame:Show()
-    if self.CaptureFrameScreenPosition and self.RestoreFrameScreenPosition then
-        local left, top = self:CaptureFrameScreenPosition(WBState.concentrationTrackerConfigFrame)
-        self:RestoreFrameScreenPosition(WBState.concentrationTrackerConfigFrame, left, top)
-    end
+    Warband.WBShowTrackerOptionsFrame(WBState.concentrationTrackerConfigFrame, self.concentrationTrackerFrame)
 end
-

@@ -1,6 +1,7 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
     <Script file="Features.lua"/>
     <Script file="Professions.lua"/>
+    <Script file="ProfessionCooldowns.lua"/>
     <Script file="Reputations.lua"/>
     <Script file="Rares.lua"/>
     <Script file="Attunements.lua"/>

@@ -232,6 +232,113 @@ local function IsMainCombatDisabled()
     return MR and MR.IsCombatUpdatesDisabled and MR:IsCombatUpdatesDisabled()
 end
 
+local function EnsureMainAltTrackerTabs(frame)
+    if frame.altTrackerTabs then return frame.altTrackerTabs end
+    local tabs = CreateFrame("Frame", nil, frame)
+    tabs:SetHeight(24)
+    local function AddTab(text, tracker, left, right, leftInset, rightInset)
+        local button = ns.HeaderButton(tabs, {
+            height = 24,
+            font = ns.FONT_ROWS,
+            fontSize = math.max(8, GetFontSize() - 1),
+            text = text,
+            onClick = function() MR:SelectMainAltTracker(tracker) end,
+        })
+        ns.HookBackdropFrame(button, "control")
+        button._label = button._lbl
+        button._label:ClearAllPoints()
+        button._label:SetPoint("LEFT", button, "LEFT", 3, 0)
+        button._label:SetPoint("RIGHT", button, "RIGHT", -3, 0)
+        button._label:SetWordWrap(false)
+        button:SetPoint("LEFT", tabs, left, leftInset, 0)
+        button:SetPoint("RIGHT", tabs, right, rightInset, 0)
+        button:HookScript("OnLeave", function()
+            ns.WarbandBoardInternal.WBStylePillButton(button, (MR._mainAltTrackerActive == true) == tracker)
+        end)
+        return button
+    end
+    tabs.checklist = AddTab(L["MainAltTracker_Checklist"], false, "LEFT", "CENTER", 0, -2)
+    tabs.tracker = AddTab(L[MR.isForever and "Forever_Professions" or "AltBoard_TabConcentration"], true, "CENTER", "RIGHT", 2, 0)
+    frame.altTrackerTabs = tabs
+    return tabs
+end
+
+function MR:UpdateMainAltTrackerCharacterScope(characters)
+    local host = self.frame and self.frame.altTrackerHost
+    if not host then return end
+    local key = GetWindowLayoutValue("mainAltTrackerCharacter")
+    local selected
+    for _, character in ipairs(characters) do
+        if character.key == key then selected = character break end
+    end
+    if selected ~= host.selectedCharacter then
+        host.selectedCharacter = selected
+        if self.UpdateMainCharacterBar then self:UpdateMainCharacterBar() end
+    end
+    return selected
+end
+
+function MR:IsMainAltTrackerActive()
+    return self._mainAltTrackerActive == true and GetWindowLayoutValue("showAltTrackerInMain") == true
+end
+
+function MR:GetMainAltTrackerCharacter()
+    local host = self.frame and self.frame.altTrackerHost
+    return host and host.selectedCharacter
+end
+
+function MR:SetMainAltTrackerCharacter(key)
+    SetWindowLayoutValue("mainAltTrackerCharacter", key or false)
+    local host = self.frame and self.frame.altTrackerHost
+    if host then host:RefreshCharacterScope() end
+end
+
+function MR:RefreshMainAltTrackerTabLabel()
+    local tabs = self.frame and self.frame.altTrackerTabs
+    if not tabs then return end
+    local text = L[self.isForever and "Forever_Professions" or "AltBoard_TabConcentration"]
+    tabs.tracker._label:SetText(self._foreverProfessionDemo and string.format(L["MainAltTracker_DemoLabel"], text) or text)
+end
+
+local function CreateMainAltTrackerHost(frame)
+    local host = CreateFrame("Frame", nil, frame)
+    host:SetAllPoints(MR.scroll)
+    host:Hide()
+    frame.altTrackerHost = host
+    if MR.isForever then
+        MR:CreateForeverProfessionPane(host, host, "main")
+    else
+        MR:CreateMainConcentrationPane(host)
+    end
+end
+
+local function UpdateMainTrackerVisibility(frame, visible)
+    if not frame then return end
+    local enabled = GetWindowLayoutValue("showAltTrackerInMain") == true
+    if not enabled then MR._mainAltTrackerActive = nil end
+    local active = MR:IsMainAltTrackerActive()
+    if MR.scroll then MR.scroll:SetShown(visible and not active) end
+    if MR._scrollTrack then MR._scrollTrack:SetShown(visible and not active) end
+    local tabs = frame.altTrackerTabs
+    if tabs then
+        tabs:SetShown(visible and enabled)
+        if visible and enabled then
+            MR:RefreshMainAltTrackerTabLabel()
+            ns.WarbandBoardInternal.WBStylePillButton(tabs.checklist, not active)
+            ns.WarbandBoardInternal.WBStylePillButton(tabs.tracker, active)
+        end
+    end
+    if active and visible and MR.scroll and not frame.altTrackerHost then
+        CreateMainAltTrackerHost(frame)
+    end
+    if frame.altTrackerHost then frame.altTrackerHost:SetShown(visible and active) end
+end
+
+local function GetActiveCharacterBarHeight()
+    if MR:IsMainAltTrackerActive() then return math.max(22, GetFontSize() + 10) end
+    return GetMainCharacterBarHeight()
+end
+
 local function ApplyMainFrameLayout(frame, preserveScreenPosition, headerOnly)
     if not frame then
         return
@@ -244,7 +351,7 @@ local function ApplyMainFrameLayout(frame, preserveScreenPosition, headerOnly)
     local dragger = MR and MR._dragger
     local characterBar = MR and MR._characterBar
     local headerHeight = titleBar and titleBar:GetHeight() or GetMainHeaderHeight()
-    local characterBarHeight = GetMainCharacterBarHeight()
+    local characterBarHeight = GetActiveCharacterBarHeight()
     local chromeHeight = headerHeight + characterBarHeight
     local headerBottom = IsMainHeaderAtBottom()
     local minimized = MR and MR.db and MR.db.profile and MR.db.profile.minimized == true
@@ -290,22 +397,27 @@ local function ApplyMainFrameLayout(frame, preserveScreenPosition, headerOnly)
     if scroll then
         scroll:ClearAllPoints()
         local scrollInset = 9
+        local topY = headerBottom and -4 or -(chromeHeight + 6)
+        if GetWindowLayoutValue("showAltTrackerInMain") == true then
+            local tabs = EnsureMainAltTrackerTabs(frame)
+            ns.SetTwoAnchors(tabs, "TOPLEFT", frame, "TOPLEFT", 4, topY,
+                "TOPRIGHT", frame, "TOPRIGHT", -scrollInset, topY)
+            topY = topY - tabs:GetHeight() - 3
+        end
+        scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, topY)
         if headerBottom then
-            scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -4)
             scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -scrollInset, chromeHeight + 6)
         else
-            scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -(chromeHeight + 6))
             scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -scrollInset, 4)
         end
-        scroll:SetShown(not minimized and not combatDisabled)
     end
 
     if track and scroll then
-        track:SetShown(not minimized and not combatDisabled)
         track:ClearAllPoints()
         track:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 1, 0)
         track:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 1, 0)
     end
+    UpdateMainTrackerVisibility(frame, not minimized and not combatDisabled)
 
     if dragger then
         dragger:ClearAllPoints()
@@ -324,11 +436,68 @@ local function ApplyMainFrameLayout(frame, preserveScreenPosition, headerOnly)
         MR._combatDisabledFrame:SetShown(combatDisabled and not minimized)
     end
     if MR and MR.titleCount then
-        MR.titleCount:SetShown(not combatDisabled)
+        MR.titleCount:SetShown(not combatDisabled and not MR._mainAltTrackerActive)
     end
     if not headerOnly then
         ApplyMainFrameAnchor(frame, GetMainHeaderPosition(), preserveScreenPosition == true)
     end
+end
+
+function MR:SelectMainAltTracker(active)
+    if self.HideMainAltPicker then self:HideMainAltPicker() end
+    self._mainAltTrackerActive = active and true or nil
+    if active and self.HideCurrencyBrowserFrame then self:HideCurrencyBrowserFrame() end
+    ApplyMainFrameLayout(self.frame)
+    if self.UpdateMainCharacterBar then self:UpdateMainCharacterBar() end
+    if not active and self.UpdateScrollBar then self.UpdateScrollBar() end
+    if not active and self.RefreshMainPanelViewport then self:RefreshMainPanelViewport() end
+end
+
+function MR:CreateMainAltTrackerPin(parent, getSelectedCharacter)
+    local function IsPinned()
+        return GetWindowLayoutValue("showAltTrackerInMain") == true
+    end
+    local button = ns.HeaderToggleButton(parent, function()
+        return L[IsPinned() and "MainAltTracker_Remove" or "MainAltTracker_Show"]
+    end, nil, function()
+        local nextValue = not IsPinned()
+        SetWindowLayoutValue("showAltTrackerInMain", nextValue)
+        if nextValue then
+            if getSelectedCharacter and GetWindowLayoutValue("mainAltTrackerCharacter") == nil then
+                SetWindowLayoutValue("mainAltTrackerCharacter", getSelectedCharacter() or false)
+            end
+            self:ShowMainPanel(true)
+            if self.db.profile.minimized and self.ApplyMinimizeState then
+                self.db.profile.minimized = false
+                self:ApplyMinimizeState()
+            end
+        end
+        self:SelectMainAltTracker(nextValue)
+    end)
+    local label = button._label
+    label:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
+    label:SetText(L["MainAltTracker_Show"])
+    local showWidth = label:GetStringWidth()
+    label:SetText(L["MainAltTracker_Remove"])
+    button:SetSize(math.ceil(math.max(showWidth, label:GetStringWidth())) + 16, 24)
+    button:RefreshLabel()
+    button:HookScript("OnShow", button.RefreshLabel)
+    return button
+end
+
+function MR:CreateAltTrackerActions(parent, popoutLabel, togglePopout, getSelectedCharacter)
+    local popout = ns.HeaderButton(parent, {
+        height = 24,
+        font = ns.FONT_ROWS,
+        fontSize = math.max(8, GetFontSize() - 1),
+        text = popoutLabel,
+        onClick = togglePopout,
+    })
+    ns.HookBackdropFrame(popout, "control")
+    popout:SetWidth(math.ceil(popout._lbl:GetStringWidth()) + 16)
+    popout:SetPoint("TOPRIGHT")
+    local pin = self:CreateMainAltTrackerPin(parent, getSelectedCharacter)
+    pin:SetPoint("RIGHT", popout, "LEFT", -6, 0)
 end
 
 ns.GetMainHeaderPosition     = GetMainHeaderPosition
@@ -337,11 +506,10 @@ ns.ApplyMainFrameLayout      = ApplyMainFrameLayout
 
 local function SetMainFrameChromeVisible(visible)
     visible = visible and not IsMainCombatDisabled()
-    if MR.scroll then MR.scroll:SetShown(visible) end
+    UpdateMainTrackerVisibility(MR.frame, visible)
     if MR._scrollBg then MR._scrollBg:SetShown(visible) end
-    if MR._scrollTrack then MR._scrollTrack:SetShown(visible) end
     if MR._characterBar then
-        MR._characterBar:SetShown(visible and MR.db and MR.db.profile and MR.db.profile.showMainCharacterBar ~= false)
+        MR._characterBar:SetShown(visible and GetActiveCharacterBarHeight() > 0)
     end
     if MR._dragger then
         MR._dragger:SetShown(visible and not (MR.db and MR.db.profile and MR.db.profile.minimized))
@@ -715,22 +883,33 @@ function MR:BuildUI()
     end)
 
     local function UpdateCharacterBar()
-        local altInfo = MR.GetMainAltViewCharacterInfo and MR:GetMainAltViewCharacterInfo() or nil
-        local name = altInfo and altInfo.name or MR:GetPlayerDisplayName() or (L["Unknown"] or "Unknown")
-        local realm = MR:GetRealmDisplay(altInfo and altInfo.realm or (GetRealmName and GetRealmName()) or "")
-        local classFile = altInfo and altInfo.data and altInfo.data.classFile or select(2, UnitClass("player"))
+        local name, realm, classFile
+        if MR:IsMainAltTrackerActive() then
+            local selected = MR:GetMainAltTrackerCharacter()
+            name = selected and selected.name or L["AltPicker_Title"]
+            realm = MR:GetRealmDisplay(selected and selected.realm or "")
+            classFile = selected and selected.classFile
+        else
+            local altInfo = MR.GetMainAltViewCharacterInfo and MR:GetMainAltViewCharacterInfo() or nil
+            name = altInfo and altInfo.name or MR:GetPlayerDisplayName() or (L["Unknown"] or "Unknown")
+            realm = MR:GetRealmDisplay(altInfo and altInfo.realm or (GetRealmName and GetRealmName()) or "")
+            classFile = altInfo and altInfo.data and altInfo.data.classFile or select(2, UnitClass("player"))
+        end
         local classColor = classFile and RAID_CLASS_COLORS and RAID_CLASS_COLORS[classFile] or nil
         local cr, cg, cb = 0.18, 0.78, 0.72
         if classColor then
             cr, cg, cb = classColor.r, classColor.g, classColor.b
         end
+        local coords = classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile] or nil
+        ns.SetOneAnchor(characterName, "LEFT", coords and characterIconPlate or characterBar, coords and "RIGHT" or "LEFT", coords and 6 or 8, 0)
         characterName:SetText(name)
         characterName:SetTextColor(cr, cg, cb)
-        characterName:SetWidth(math.min(math.max(characterName:GetStringWidth() + 2, 20), math.max((characterBar:GetWidth() or 260) - 120, 50)))
+        local textInsets = (coords and 54 or 32) + (realm ~= "" and 56 or 0)
+        characterName:SetWidth(math.min(math.max(characterName:GetStringWidth() + 2, 20), math.max(characterBar:GetWidth() - textInsets, 50)))
         characterRealm:SetText(realm ~= "" and ("|cff789094-|r " .. realm) or "")
         characterAccent:SetColorTexture(cr, cg, cb, 0.38)
         characterIconPlate:SetBackdropBorderColor(cr * 0.45, cg * 0.45, cb * 0.45, 0.72)
-        local coords = classFile and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classFile] or nil
+        characterIconPlate:SetShown(coords ~= nil)
         if coords then
             characterIcon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
             characterIcon:Show()
@@ -745,6 +924,9 @@ function MR:BuildUI()
             MR:ToggleMainAltPicker()
         end
     end)
+    characterBar:SetScript("OnHide", function()
+        if MR.HideMainAltPicker then MR:HideMainAltPicker() end
+    end)
     characterBar:SetScript("OnEnter", function(selfBtn)
         selfBtn:SetBackdropColor(0.030, 0.060, 0.082, 1)
         local r, g, b = ns.ResolveThemeColor(0.14, 0.34, 0.40)
@@ -753,7 +935,9 @@ function MR:BuildUI()
         ns.ShowTooltip(selfBtn, {
             build = function(tooltip)
                 tooltip:SetText(L["AltPicker_OpenTooltip"] or "Open Alt Picker", 1, 1, 1)
-                tooltip:AddLine(L["AltPicker_OpenTooltipSub"] or "Pick an alt to show its saved progress in the main frame.", 0.6, 0.85, 0.85, true)
+                if not MR:IsMainAltTrackerActive() then
+                    tooltip:AddLine(L["AltPicker_OpenTooltipSub"] or "Pick an alt to show its saved progress in the main frame.", 0.6, 0.85, 0.85, true)
+                end
             end,
         })
     end)
@@ -792,7 +976,7 @@ function MR:BuildUI()
         minBtn:SetSize(metrics.buttonSize, metrics.buttonSize)
         cfgBtn:SetSize(metrics.buttonSize, metrics.buttonSize)
         warbandBtn:SetSize(metrics.warbandWidth, metrics.buttonSize)
-        characterBar:SetHeight(math.max(1, GetMainCharacterBarHeight()))
+        characterBar:SetHeight(math.max(1, GetActiveCharacterBarHeight()))
         characterIconPlate:SetSize(math.max(14, metrics.fontSize + 5), math.max(14, metrics.fontSize + 5))
         characterName:SetFont(ns.FONT_HEADERS, math.max(9, metrics.fontSize - 2), GetFontFlags())
         characterRealm:SetFont(ns.FONT_ROWS, math.max(8, metrics.fontSize - 3), GetFontFlags())

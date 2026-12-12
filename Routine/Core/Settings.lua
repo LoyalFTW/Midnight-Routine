@@ -44,6 +44,7 @@ function MR:ApplyScaleToAll(v)
     self.db.profile.gatheringScale = v
     if self.frame then self.frame:SetScale(v) end
     if self.skillsFrame then self.skillsFrame:SetScale(v) end
+    if self.foreverProfessionTrackerFrame then self.foreverProfessionTrackerFrame:SetScale(v) end
     local rf = self.raresFrame
     if rf and rf:IsShown() then rf:SetScale(v) end
     local rnf = self.renownFrame
@@ -577,6 +578,7 @@ function MR:SetManagedWindowOpen(key, value)
             raresOpen = "rares",
             gatheringLocOpen = "gathering",
             concentrationTrackerOpen = "concentration",
+            foreverProfessionTrackerOpen = "professions",
         })[key]
         if stateKey then
             self._instanceRestoreState = self._instanceRestoreState or {}

@@ -60,6 +60,7 @@ UI/Trackers/ProfessionKnowledge/ProfessionKnowledge.xml
 UI/Warband/Model.lua
 UI/Warband/Shared.lua
 UI/Warband/ConcentrationTracker.lua
+UI/Warband/ForeverProfessions.lua
 UI/Warband/Banks.lua
 UI/Warband/Board.lua
 UI/Warband/WhatsLeft.lua

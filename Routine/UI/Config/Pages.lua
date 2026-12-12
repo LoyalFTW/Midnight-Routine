@@ -361,6 +361,7 @@ function MR:PopulateConfigFrame(f)
                     MR:RefreshPanelHeaderVisibility(MR.raresFrame)
                     MR:RefreshPanelHeaderVisibility(MR.gatheringLocationsFrame)
                     MR:RefreshPanelHeaderVisibility(MR.concentrationTrackerFrame)
+                    MR:RefreshPanelHeaderVisibility(MR.foreverProfessionTrackerFrame)
                 end
             end)
         Checkbox(L["Config_PeekOnHover"],

@@ -30,6 +30,10 @@ local function Surface()
     local board = MR.altBoardFrame
     if board and board:IsVisible() then
         local scroll = board.detailScroll
+        if board.professionPane and board.professionPane:IsVisible() then
+            scroll = board.professionPane.scroll
+            return board, scroll, scroll:GetScrollChild(), "alt"
+        end
         if board.bankPane and board.bankPane:IsVisible() then
             scroll = board.bankPane.scroll
             return board, scroll, scroll:GetScrollChild(), "alt"
@@ -39,6 +43,11 @@ local function Surface()
             if candidate and candidate:IsVisible() then scroll = candidate break end
         end
         return board, scroll, scroll and scroll:GetScrollChild(), "alt"
+    end
+    local host = MR.mainProfessionPane
+    if host and host:IsVisible() then
+        local pane = host.professionPane
+        return MR.frame, pane.scroll, pane.content, false
     end
     return MR.frame, MR.scroll, MR.content, false
 end
@@ -61,6 +70,12 @@ end
 
 local function UpdateScroll(scroll)
     local frame, _, _, config = Surface()
+    local host = config == "alt" and frame or MR.mainProfessionPane
+    local professions = host and host.professionPane
+    if professions and professions.scroll == scroll then
+        professions.update()
+        return
+    end
     if config == "alt" then
         if frame.bankPane and frame.bankPane.scroll == scroll then
             if frame.bankPane.update then frame.bankPane.update() end
@@ -138,8 +153,8 @@ local function Collect()
         local entries = surface._foreverControllerTabs or {}
         if config == "alt" then
             entries = {}
-            for _, key in ipairs({ "character", "modules", "concentration", "banks" }) do
-                entries[#entries + 1] = { key = key, frame = surface.altTabs[key] }
+            for _, tab in ipairs(surface.altTabs or {}) do
+                entries[#entries + 1] = { key = tab.viewKey, frame = tab }
             end
         end
         for _, tab in ipairs(entries) do
@@ -167,6 +182,18 @@ local function Collect()
         Add(MR.cfgBtn, "toolbar:config", "toolbar", true)
         Add(MR.minBtn, "toolbar:minimize", "toolbar", true)
         Add(MR.closeBtn, "toolbar:close", "toolbar", true)
+        local tabs = surface.altTrackerTabs
+        if tabs then
+            Add(tabs.checklist, "main:tab:checklist", "tab", true)
+            Add(tabs.tracker, "main:tab:professions", "tab", true)
+        end
+        local host = MR.mainProfessionPane
+        if host and host:IsVisible() then
+            local pane = host.professionPane
+            for index, row in ipairs(pane.rows or {}) do
+                Add(row, "main:professions:" .. index, "display")
+            end
+        end
         for key, frame in pairs(MR._mainExpansionHeaderFrames or {}) do
             Add(frame, key, "expansion")
         end
@@ -308,14 +335,14 @@ local function Bumper(direction)
     local surface, scroll, _, config = Surface()
     if config then
         if config == "alt" then
-            local tabs = { "character", "modules", "concentration", "banks" }
-            local current = ns.WarbandBoardInternal.WBGetAltBoardView()
+            local tabs = surface.altTabs or {}
+            if #tabs == 0 then return end
+            local current = MR.db.profile.altBoardView
             local index = 1
-            for i, key in ipairs(tabs) do if current == key then index = i break end end
-            local key = tabs[((index - 1 + direction) % #tabs) + 1]
-            ns.WarbandBoardInternal.WBSetAltBoardView(key)
-            MR:RefreshWarbandBoardSelection()
-            selected = { key = "alt:tab:" .. key }
+            for i, tab in ipairs(tabs) do if current == tab.viewKey then index = i break end end
+            local tab = tabs[((index - 1 + direction) % #tabs) + 1]
+            tab:GetScript("OnClick")(tab)
+            selected = { key = "alt:tab:" .. tab.viewKey }
             Refresh()
             return
         end

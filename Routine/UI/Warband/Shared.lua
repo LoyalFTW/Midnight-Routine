@@ -143,9 +143,10 @@ function MR:RefreshWarbandDataSurfaces()
     local boardVisible = self.altBoardFrame and self.altBoardFrame:IsShown()
     if boardVisible and self.RefreshWarbandBoard then
         self:RefreshWarbandBoard()
-    elseif self.concentrationTrackerFrame and self.concentrationTrackerFrame:IsShown() and self.RefreshConcentrationTracker then
+    elseif self.RefreshConcentrationTracker then
         self:RefreshConcentrationTracker()
     end
+    if self.InvalidateForeverProfessionPane then self:InvalidateForeverProfessionPane(true) end
 end
 
 function MR:RefreshWarbandCharacterSurfaces()
@@ -524,17 +525,105 @@ local function WBSetConcentrationTrackerCharacterHidden(charKey, hidden)
     hiddenCharacters[charKey] = hidden and true or nil
 end
 
-local function WBApplyConcentrationTrackerTheme(frame)
+local function WBApplyTrackerTheme(frame, value)
     if not frame then
         return
     end
 
-    local value = WBGetConcentrationTrackerAlpha()
     frame:SetBackdropColor(COL.bg[1], COL.bg[2], COL.bg[3], COL.bg[4] * value)
     frame:SetBackdropBorderColor(0.15, 0.15, 0.20, value)
     if frame.titleBar then
         frame.titleBar:SetBackdropColor(0.03, 0.06, 0.12, 0.98 * value)
         frame.titleBar:SetBackdropBorderColor(0.17, 0.24, 0.32, value)
+    end
+end
+
+local function WBCreateTrackerHeader(frame, opts)
+    local titleBar = TitleBar(frame, math.max(24, GetFontSize() + 11))
+    frame.titleBar = titleBar
+    titleBar:SetScript("OnDragStart", function()
+        if not MR.db.profile.locked then frame:StartMoving() end
+    end)
+    titleBar:SetScript("OnDragStop", function()
+        frame:StopMovingOrSizing()
+        ns.SaveManagedFramePos(frame, opts.positionKey, "top")
+    end)
+
+    local function AddButton(label, text, texture, color, bg, border, onClick, previous)
+        local button = ns.HeaderButton(titleBar, {
+            size = 18, text = text, texture = texture, iconSize = 14,
+            fontSize = 11, color = color, themed = true,
+            hoverBackground = bg, hoverBorder = border, tooltip = label, onClick = onClick,
+        })
+        button:SetPoint("RIGHT", previous, "LEFT", -4, 0)
+        return button
+    end
+
+    local close = CloseButton(titleBar, opts.onClose, { size = 18, tooltip = L["Close"] })
+    frame.closeBtn = close
+    frame.minBtn = AddButton(L["Minimize"], "-", nil, { 0.80, 0.84, 0.88 },
+        { 0.10, 0.17, 0.24, 1 }, { 0.32, 0.58, 0.72, 1 }, opts.onMinimize, close)
+    frame.cfgBtn = AddButton(L["Options"], nil, "Interface\\Buttons\\UI-OptionsButton", { 0.92, 0.76, 0.24 },
+        { 0.18, 0.14, 0.05, 1 }, { 0.98, 0.82, 0.24, 1 }, opts.onOptions, frame.minBtn)
+    frame.refreshBtn = AddButton(L["CurrencyBrowser_Refresh"], nil, "Interface\\Buttons\\UI-RefreshButton", { 0.70, 0.88, 0.85 },
+        { 0.06, 0.18, 0.16, 1 }, { 0.25, 0.85, 0.72, 1 }, opts.onRefresh, frame.cfgBtn)
+
+    local title = titleBar:CreateFontString(nil, "OVERLAY")
+    title:SetFont(ns.FONT_HEADERS, math.max(8, GetFontSize() - 2), GetFontFlags())
+    title:SetPoint("LEFT", titleBar, "LEFT", 10, 0)
+    title:SetPoint("RIGHT", frame.refreshBtn, "LEFT", -6, 0)
+    title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
+    title:SetText(opts.title)
+    ns.RegisterThemedFontString(title, 0.92, 0.97, 1)
+    MR:ApplyPanelHeaderAutoHide(frame, titleBar)
+    return titleBar
+end
+
+local function WBCreateTrackerSummary(frame)
+    local summary = frame:CreateFontString(nil, "OVERLAY")
+    summary:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
+    summary:SetPoint("TOPLEFT", frame.titleBar, "BOTTOMLEFT", 14, -6)
+    summary:SetPoint("TOPRIGHT", frame.titleBar, "BOTTOMRIGHT", -14, -6)
+    summary:SetJustifyH("LEFT")
+    summary:SetTextColor(0.64, 0.74, 0.84)
+    return summary
+end
+
+local function WBCreateTrackerOptionsFrame()
+    local frame = StyledFrame(UIParent, nil, "DIALOG", 40)
+    MR:RegisterPriorityFrame(frame)
+    frame:SetWidth(300)
+    frame:SetBackdropColor(0.03, 0.07, 0.12, 0.98)
+    frame:SetBackdropBorderColor(0.18, 0.40, 0.45, 1)
+    frame:Hide()
+
+    local titleBar = TitleBar(frame, 22)
+    titleBar:SetBackdropColor(0.04, 0.11, 0.20, 1)
+    titleBar:SetScript("OnDragStart", function() frame:StartMoving() end)
+    titleBar:SetScript("OnDragStop", function() frame:StopMovingOrSizing() end)
+    local close = CloseButton(titleBar, function() frame:Hide() end)
+    local title = titleBar:CreateFontString(nil, "OVERLAY")
+    title:SetFont(ns.FONT_HEADERS, 10, GetFontFlags())
+    title:SetPoint("LEFT", titleBar, "LEFT", 8, 0)
+    title:SetPoint("RIGHT", close, "LEFT", -6, 0)
+    title:SetJustifyH("LEFT")
+    title:SetText(L["Options"])
+    ns.RegisterThemedFontString(title, 0.92, 0.97, 1)
+    return frame
+end
+
+local function WBShowTrackerOptionsFrame(frame, anchor)
+    frame:ClearAllPoints()
+    if anchor and anchor:IsShown() then
+        frame:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 4, 0)
+    else
+        frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    end
+    frame:Show()
+    if MR.CaptureFrameScreenPosition and MR.RestoreFrameScreenPosition then
+        local left, top = MR:CaptureFrameScreenPosition(frame)
+        MR:RestoreFrameScreenPosition(frame, left, top)
     end
 end
 
@@ -607,6 +696,22 @@ local function ResetConcentrationRow(row)
     row._dragSurface = nil
 end
 
+local function WBCreateTrackerBar(row)
+    local bar = CreateFrame("Frame", nil, row, "BackdropTemplate")
+    bar:SetBackdrop(MakeBackdrop(false))
+    bar:SetBackdropColor(0.08, 0.12, 0.18, 1)
+    local fill = bar:CreateTexture(nil, "OVERLAY")
+    fill:SetPoint("TOPLEFT")
+    fill:SetPoint("BOTTOMLEFT")
+    return bar, fill
+end
+
+local function WBLayoutTrackerBar(row, bar, compact, overview)
+    local y = compact and not overview and -15 or -18
+    ns.SetTwoAnchors(bar, "TOPLEFT", row, "TOPLEFT", 0, y, "TOPRIGHT", row, "TOPRIGHT", 0, y)
+    bar:SetHeight(overview and 8 or (compact and 4 or 7))
+end
+
 local function EnsureConcentrationRow(card, index)
     local rows = GetWidgetCache(card, "_rows")
     local row = rows[index]
@@ -620,15 +725,10 @@ local function EnsureConcentrationRow(card, index)
     row._label:SetJustifyH("LEFT")
     row._value = row:CreateFontString(nil, "OVERLAY")
     row._value:SetJustifyH("RIGHT")
-    row._bar = CreateFrame("Frame", nil, row, "BackdropTemplate")
-    row._bar:SetBackdrop(MakeBackdrop(false))
-    row._bar:SetBackdropColor(0.08, 0.12, 0.18, 1)
+    row._bar, row._currentFill = WBCreateTrackerBar(row)
     row._projectedFill = row._bar:CreateTexture(nil, "ARTWORK")
     row._projectedFill:SetPoint("TOPLEFT")
     row._projectedFill:SetPoint("BOTTOMLEFT")
-    row._currentFill = row._bar:CreateTexture(nil, "OVERLAY")
-    row._currentFill:SetPoint("TOPLEFT")
-    row._currentFill:SetPoint("BOTTOMLEFT")
     row._gain = row:CreateFontString(nil, "OVERLAY")
     row._gain:SetJustifyH("LEFT")
     row._full = row:CreateFontString(nil, "OVERLAY")
@@ -669,7 +769,7 @@ local function EnsureConcentrationRow(card, index)
     return row
 end
 
-local function EnsureConcentrationCard(frame, poolKey, index, content)
+local function WBEnsureTrackerCard(frame, poolKey, index, content)
     local cards = GetWidgetCache(frame, poolKey)
     local card = cards[index]
     if card then return card end
@@ -686,12 +786,44 @@ local function EnsureConcentrationCard(frame, poolKey, index, content)
     card._leftAccent:SetWidth(3)
     card._name = card:CreateFontString(nil, "OVERLAY")
     card._name:SetJustifyH("LEFT")
+    card._name:SetWordWrap(false)
     card._meta = card:CreateFontString(nil, "OVERLAY")
     card._meta:SetJustifyH("RIGHT")
 
     cards[index] = card
-    MR._warbandConcentrationCardCreatedCount = (MR._warbandConcentrationCardCreatedCount or 0) + 1
-    return card
+    return card, true
+end
+
+local function WBLayoutTrackerCard(card, character, yOff, opts)
+    ns.SetOneAnchor(card, "TOPLEFT", opts.content, "TOPLEFT", 0, -yOff)
+    card:SetWidth(opts.contentWidth)
+    WBApplySurface(card, "soft", opts.alpha or 0.96)
+    local r, g, b = WBClassColor(character)
+    local overview = opts.mode == "overview"
+    card._topAccent:SetShown(overview)
+    card._leftAccent:Hide()
+    if overview then
+        card._topAccent:SetColorTexture(r, g, b, 1)
+    else
+        card:SetBackdropBorderColor(0.08, 0.16, 0.24, 0.80 * (opts.alpha or 1))
+    end
+    local nameY = opts.compact and -7 or -10
+    local realm = character.realm
+    if not realm or realm == "" then realm = MR.isForever and "" or L["AltBoard_UnknownRealm"] end
+    ns.SetTwoAnchors(card._name, "TOPLEFT", card, "TOPLEFT", 12, nameY,
+        "TOPRIGHT", card, "TOPRIGHT", realm == "" and -12 or -110, nameY)
+    card._name:SetFont(ns.FONT_HEADERS, opts.compact and math.max(9, GetFontSize()) or math.max(10, GetFontSize() + 1), GetFontFlags())
+    card._name:SetText(character.isCurrent and (character.name .. "  |cff7ce7d8" .. (L["AltBoard_Current"] or "Current") .. "|r") or character.name)
+    if overview then
+        card._name:SetTextColor(0.94, 0.98, 1)
+    else
+        card._name:SetTextColor(r, g, b)
+    end
+    ns.SetOneAnchor(card._meta, "TOPRIGHT", card, "TOPRIGHT", -12, overview and -10 or -11)
+    card._meta:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
+    card._meta:SetText(realm)
+    card._meta:SetTextColor(0.64, 0.72, 0.82)
+    return overview and 32 or (opts.compact and 26 or 34)
 end
 
 local function UpdateConcentrationRow(row, entry, contentWidth, mode, compact, rowY, dragSurface)
@@ -730,10 +862,7 @@ local function UpdateConcentrationRow(row, entry, contentWidth, mode, compact, r
     row._value:SetText(maxQuantity > 0 and string.format("%d / %d", current, maxQuantity) or tostring(current))
     row._value:SetTextColor(rr, rg, rb)
 
-    row._bar:ClearAllPoints()
-    row._bar:SetPoint("TOPLEFT", row, "TOPLEFT", 0, compact and not overview and -15 or -18)
-    row._bar:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, compact and not overview and -15 or -18)
-    row._bar:SetHeight(overview and 8 or (compact and 4 or 7))
+    WBLayoutTrackerBar(row, row._bar, compact, overview)
     row._projectedFill:SetColorTexture(rr, rg, rb, 0.22)
     row._currentFill:SetColorTexture(rr, rg, rb, 0.88)
     local barWidth = math.max(contentWidth - 24, 1)
@@ -796,38 +925,9 @@ local function PopulateConcentrationCards(frame, data, opts)
             cardIndex = cardIndex + 1
             totalCharacters = totalCharacters + 1
             totalProfessions = totalProfessions + #entries
-            local card = EnsureConcentrationCard(frame, opts.poolKey, cardIndex, content)
-            card:ClearAllPoints()
-            card:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -yOff)
-            card:SetWidth(opts.contentWidth)
-            WBApplySurface(card, "soft", opts.alpha or 0.96)
-            local cr, cg, cb = WBClassColor(charEntry)
-            if opts.mode == "overview" then
-                card._topAccent:SetColorTexture(cr, cg, cb, 1)
-                card._topAccent:Show()
-                card._leftAccent:Hide()
-            else
-                card._leftAccent:Hide()
-                card._topAccent:Hide()
-                card:SetBackdropBorderColor(0.08, 0.16, 0.24, 0.80 * (opts.alpha or 1))
-            end
-            card._name:ClearAllPoints()
-            card._name:SetPoint("TOPLEFT", card, "TOPLEFT", 12, opts.compact and -7 or -10)
-            card._name:SetPoint("TOPRIGHT", card, "TOPRIGHT", -110, -10)
-            card._name:SetFont(ns.FONT_HEADERS, opts.compact and math.max(9, GetFontSize()) or math.max(10, GetFontSize() + 1), GetFontFlags())
-            card._name:SetText(charEntry.isCurrent and (charEntry.name .. "  |cff7ce7d8" .. (L["AltBoard_Current"] or "Current") .. "|r") or charEntry.name)
-            if opts.mode == "overview" then
-                card._name:SetTextColor(0.94, 0.98, 1)
-            else
-                card._name:SetTextColor(cr, cg, cb)
-            end
-            card._meta:ClearAllPoints()
-            card._meta:SetPoint("TOPRIGHT", card, "TOPRIGHT", -12, opts.mode == "overview" and -10 or -11)
-            card._meta:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 1), GetFontFlags())
-            card._meta:SetText(charEntry.realm ~= "" and charEntry.realm or (MR.isForever and "" or (L["AltBoard_UnknownRealm"] or "Unknown Realm")))
-            card._meta:SetTextColor(0.64, 0.72, 0.82)
-
-            local rowY = opts.mode == "overview" and 32 or (opts.compact and 26 or 34)
+            local card, created = WBEnsureTrackerCard(frame, opts.poolKey, cardIndex, content)
+            if created then MR._warbandConcentrationCardCreatedCount = (MR._warbandConcentrationCardCreatedCount or 0) + 1 end
+            local rowY = WBLayoutTrackerCard(card, charEntry, yOff, opts)
             for rowIndex, entry in ipairs(entries) do
                 local row = EnsureConcentrationRow(card, rowIndex)
                 UpdateConcentrationRow(row, entry, opts.contentWidth, opts.mode, opts.compact, rowY, content)
@@ -938,7 +1038,14 @@ local function WBRefreshMainAltPicker(frame)
         end
     end
 
-    local selectedKey = MR.GetMainAltViewCharacterKey and MR:GetMainAltViewCharacterKey() or nil
+    local tracker = MR:IsMainAltTrackerActive()
+    local selectedKey
+    if tracker then
+        local selected = MR:GetMainAltTrackerCharacter()
+        selectedKey = selected and selected.key
+    else
+        selectedKey = MR:GetMainAltViewCharacterKey()
+    end
     local currentKey = MR.GetCurrentCharacterKey and MR:GetCurrentCharacterKey() or nil
     local characterButtons = GetWidgetCache(frame, "charButtons")
 
@@ -960,7 +1067,11 @@ local function WBRefreshMainAltPicker(frame)
     local rows = frame._characterRows or {}
     frame._characterRows = rows
     wipe(rows)
-    rows[1] = currentRow
+    if tracker then
+        frame._allCharacterEntry = frame._allCharacterEntry or { name = L["AltPicker_Title"], realm = "", isAllCharacters = true }
+        rows[1] = frame._allCharacterEntry
+    end
+    rows[#rows + 1] = currentRow
     for _, entry in ipairs(listData) do
         if entry.key ~= currentKey then
             rows[#rows + 1] = entry
@@ -970,7 +1081,7 @@ local function WBRefreshMainAltPicker(frame)
         frame.charRail:SetWidth(math.max((frame.leftScroll:GetWidth() or 220) - 2, 1))
     end
     if frame.countText then
-        frame.countText:SetText(tostring(#rows))
+        frame.countText:SetText(tostring(#rows - (tracker and 1 or 0)))
     end
 
     for index, entry in ipairs(rows) do
@@ -1031,8 +1142,12 @@ local function WBRefreshMainAltPicker(frame)
 
             row:SetScript("OnClick", function(selfRow)
                 local selectedEntry = selfRow._entry
-                if selectedEntry and MR.SetMainAltViewCharacter then
-                    MR:SetMainAltViewCharacter(selectedEntry.isCurrent and nil or selectedEntry.key)
+                if selectedEntry then
+                    if MR:IsMainAltTrackerActive() then
+                        MR:SetMainAltTrackerCharacter(selectedEntry.key)
+                    else
+                        MR:SetMainAltViewCharacter(selectedEntry.key)
+                    end
                 end
                 frame:Hide()
             end)
@@ -1052,7 +1167,8 @@ local function WBRefreshMainAltPicker(frame)
             characterButtons[index] = row
         end
 
-        local selectedRow = (entry.isCurrent and not selectedKey) or (selectedKey and selectedKey == entry.key)
+        local selectedRow = (selectedKey and selectedKey == entry.key)
+            or (not selectedKey and ((tracker and entry.isAllCharacters) or (not tracker and entry.isCurrent)))
         row._entry = entry
         row._selected = selectedRow and true or false
         local cr, cg, cb = WBClassColor(entry)
@@ -1077,6 +1193,11 @@ local function WBRefreshMainAltPicker(frame)
         end
 
         local name = row._name
+        if entry.isAllCharacters then
+            ns.SetTwoAnchors(name, "LEFT", row, "LEFT", 8, 0, "RIGHT", row, "RIGHT", -8, 0)
+        else
+            ns.SetTwoAnchors(name, "TOPLEFT", row, "TOPLEFT", 29, -6, "TOPRIGHT", row, "TOP", -4, -6)
+        end
         name:SetFont(ns.FONT_HEADERS, math.max(9, GetFontSize()), GetFontFlags())
         name:SetText(entry.name)
         name:SetTextColor(cr, cg, cb)
@@ -1088,7 +1209,8 @@ local function WBRefreshMainAltPicker(frame)
 
         local realm = row._realm
         realm:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
-        local realmText = entry.realm ~= "" and entry.realm or (MR.isForever and "" or (L["AltBoard_UnknownRealm"] or "Unknown Realm"))
+        local realmText = entry.realm
+        if realmText == "" and not entry.isAllCharacters and not MR.isForever then realmText = L["AltBoard_UnknownRealm"] end
         local levelText = ns.FormatCharacterLevel(entry.level)
         if levelText then
             realmText = realmText ~= "" and (levelText .. " | " .. realmText) or levelText
@@ -1097,7 +1219,7 @@ local function WBRefreshMainAltPicker(frame)
 
         local gold = row._gold
         gold:SetFont(ns.FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
-        local moneyText = WBFormatMoney(entry.gold)
+        local moneyText = entry.isAllCharacters and "" or WBFormatMoney(entry.gold)
         gold:SetText(moneyText)
         row:Show()
     end
@@ -1238,9 +1360,10 @@ local function WBPopulateConcentrationTracker(frame, data)
     data = data or MR:GetWarbandWeeklyData(nil, false)
     local frameWidth = frame:GetWidth()
     if not frameWidth or frameWidth <= 0 then frameWidth = 440 end
-    local contentWidth = math.max(frameWidth - 40, 300)
-    local compact = WBIsConcentrationTrackerCompact()
-    local alpha = WBGetConcentrationTrackerAlpha()
+    local embedded = frame.embeddedConcentration
+    local contentWidth = embedded and math.max(frame.scroll:GetWidth() - 4, 1) or math.max(frameWidth - 40, 300)
+    local compact = embedded or WBIsConcentrationTrackerCompact()
+    local alpha = embedded and 1 or WBGetConcentrationTrackerAlpha()
     local totalCharacters, totalProfessions, hiddenCount, yOff = PopulateConcentrationCards(frame, data, {
         content = frame.content,
         contentWidth = contentWidth,
@@ -1272,7 +1395,7 @@ local function WBPopulateConcentrationTracker(frame, data)
         end
     end
 
-    if frame.scroll then
+    if frame.scroll and not embedded then
         frame.scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 14, compact and -32 or -54)
     end
 
@@ -1283,13 +1406,13 @@ local function WBPopulateConcentrationTracker(frame, data)
             frame.emptyLabel:SetText(L["AltBoard_ConcentrationNone"] or "No concentration data on tracked characters yet.")
             frame.emptyLabel:Show()
         end
-        frame.content:SetHeight(42)
+        frame.content:SetHeight(embedded and math.max(42, frame.emptyLabel:GetStringHeight() + 12) or 42)
     else
         if frame.emptyLabel then frame.emptyLabel:Hide() end
         frame.content:SetHeight(math.max(yOff, 1))
     end
 
-    if GetWindowLayoutValue("concentrationTrackerMinimized") ~= true then
+    if not embedded and GetWindowLayoutValue("concentrationTrackerMinimized") ~= true then
         local neededHeight = math.min(800, math.max(150, (compact and 32 or 54) + (frame.content:GetHeight() or 0) + 14))
         frame:SetHeight(neededHeight)
     end
@@ -1329,7 +1452,15 @@ local Warband = {
     WBSetConcentrationTrackerCompact = WBSetConcentrationTrackerCompact,
     WBIsConcentrationTrackerCharacterHidden = WBIsConcentrationTrackerCharacterHidden,
     WBSetConcentrationTrackerCharacterHidden = WBSetConcentrationTrackerCharacterHidden,
-    WBApplyConcentrationTrackerTheme = WBApplyConcentrationTrackerTheme,
+    WBApplyTrackerTheme = WBApplyTrackerTheme,
+    WBCreateTrackerHeader = WBCreateTrackerHeader,
+    WBCreateTrackerSummary = WBCreateTrackerSummary,
+    WBCreateTrackerOptionsFrame = WBCreateTrackerOptionsFrame,
+    WBShowTrackerOptionsFrame = WBShowTrackerOptionsFrame,
+    WBEnsureTrackerCard = WBEnsureTrackerCard,
+    WBLayoutTrackerCard = WBLayoutTrackerCard,
+    WBCreateTrackerBar = WBCreateTrackerBar,
+    WBLayoutTrackerBar = WBLayoutTrackerBar,
     WBAltLoginPrompt = WBAltLoginPrompt,
     WBShouldHideCompletedCharacters = WBShouldHideCompletedCharacters,
     WBCreateScrollArea = WBCreateScrollArea,

@@ -12,6 +12,7 @@ function MR:RestoreSavedManagedWindows()
         { "raresOpen", "raresFrame", "EnsureRaresShown" },
         { "gatheringLocOpen", "gatheringLocationsFrame", "EnsureGatheringLocationsShown" },
         { "concentrationTrackerOpen", "concentrationTrackerFrame", "EnsureConcentrationTrackerShown" },
+        { "foreverProfessionTrackerOpen", "foreverProfessionTrackerFrame", "EnsureForeverProfessionTrackerShown" },
     }
     for _, window in ipairs(windows) do
         local frame = self[window[2]]
@@ -57,6 +58,7 @@ function MR:OnEnteringWorld()
         or self:GetManagedWindowOpen("raresOpen")
         or self:GetManagedWindowOpen("gatheringLocOpen")
         or self:GetManagedWindowOpen("concentrationTrackerOpen")
+        or self:GetManagedWindowOpen("foreverProfessionTrackerOpen")
     )
     if not trackingSurfaceRequested then
         self:MarkBackgroundDataDirty()
@@ -117,6 +119,9 @@ function MR:OnEnteringWorld()
         end
         if self:GetManagedWindowOpen("concentrationTrackerOpen") and self.EnsureConcentrationTrackerShown then
             self:EnsureConcentrationTrackerShown()
+        end
+        if self:GetManagedWindowOpen("foreverProfessionTrackerOpen") and self.EnsureForeverProfessionTrackerShown then
+            self:EnsureForeverProfessionTrackerShown()
         end
     end
     if trackingSurfaceRequested and self.db.profile.peekOnHover and self.ApplyPeekOnHover then

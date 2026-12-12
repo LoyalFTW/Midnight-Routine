@@ -864,6 +864,7 @@ function MR:CaptureManagedWindowState()
         rares = self.raresFrame and self.raresFrame:IsShown() or false,
         gathering = self.gatheringLocationsFrame and self.gatheringLocationsFrame:IsShown() or false,
         concentration = self.concentrationTrackerFrame and self.concentrationTrackerFrame:IsShown() or false,
+        professions = self.foreverProfessionTrackerFrame and self.foreverProfessionTrackerFrame:IsShown() or false,
         detached = detached,
     }
 end
@@ -876,6 +877,7 @@ function MR:ManagedWindowStateHasVisibleFrames(state)
         or state.rares
         or state.gathering
         or state.concentration
+        or state.professions
         or (state.detached and next(state.detached) ~= nil)
 end
 
@@ -934,6 +936,7 @@ function MR:PersistManagedWindowState(state)
     self:SetManagedWindowOpen("raresOpen", state.rares)
     self:SetManagedWindowOpen("gatheringLocOpen", state.gathering)
     self:SetManagedWindowOpen("concentrationTrackerOpen", state.concentration)
+    if self.isForever then self:SetManagedWindowOpen("foreverProfessionTrackerOpen", state.professions) end
 end
 
 function MR:SetManagedWindowRestoreState(state)
@@ -974,6 +977,7 @@ function MR:HideManagedWindows(persistState)
     if self.HideRares then self:HideRares(false) end
     if self.HideGatheringLocations then self:HideGatheringLocations(false) end
     if self.HideConcentrationTracker then self:HideConcentrationTracker(false) end
+    if self.HideForeverProfessionTracker then self:HideForeverProfessionTracker(false) end
     if self.SuspendHiddenSurfaceWork then self:SuspendHiddenSurfaceWork() end
 end
 
@@ -986,6 +990,7 @@ function MR:AutoHideManagedWindowsOnLogin()
     state.rares = self:GetManagedWindowOpen("raresOpen")
     state.gathering = self:GetManagedWindowOpen("gatheringLocOpen")
     state.concentration = self:GetManagedWindowOpen("concentrationTrackerOpen")
+    state.professions = self.isForever and self:GetManagedWindowOpen("foreverProfessionTrackerOpen")
     if self:ManagedWindowStateHasVisibleFrames(state) then
         self._toggleRestoreState = state
         self:SetManagedWindowRestoreState(state)
@@ -1022,6 +1027,9 @@ function MR:RestoreManagedWindows(state, persistState)
     end
     if state.concentration and self.EnsureConcentrationTrackerShown then
         self:EnsureConcentrationTrackerShown()
+    end
+    if state.professions and self.EnsureForeverProfessionTrackerShown then
+        self:EnsureForeverProfessionTrackerShown()
     end
 
     if state.detached and self.detachedFrames then

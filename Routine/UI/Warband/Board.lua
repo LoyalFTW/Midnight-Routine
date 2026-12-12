@@ -321,8 +321,13 @@ local function EnsureWarbandCharacterButton(frame, index)
             selfBtn._dragStarted = nil
             return
         end
-        if selfBtn._entry and frame.selectedCharKey ~= selfBtn._entry.key then
+        local filterProfessions = frame.professionPane and frame.professionPane:IsVisible()
+        if selfBtn._entry and (frame.selectedCharKey ~= selfBtn._entry.key or filterProfessions) then
             frame.selectedCharKey = selfBtn._entry.key
+            if filterProfessions then
+                frame.professionPane.selectedOnly = true
+                frame.professionPane.scroll:SetVerticalScroll(0)
+            end
             MR:RefreshWarbandBoardSelection()
         end
     end)
@@ -987,6 +992,15 @@ local ALT_BOARD_VIEWS = {
         end,
     },
     {
+        key = "forever_professions",
+        label = L["Forever_Professions"],
+        foreverOnly = true,
+        allowNoCharacter = true,
+        render = function(frame)
+            MR:RefreshForeverProfessionPane(frame)
+        end,
+    },
+    {
         key = "banks",
         label = L["AltBoard_TabBanks"] or "Banks",
         allowNoCharacter = true,
@@ -1020,7 +1034,7 @@ local function CreateAltBoardViews(frame, tabBar, parent)
     tabBar.tabs = frame.altTabs
 
     for _, view in ipairs(ALT_BOARD_VIEWS) do
-        if not (view.retailOnly and MR.isForever) then
+        if not (view.retailOnly and MR.isForever) and not (view.foreverOnly and not MR.isForever) then
             local key = view.key
             frame.views[key] = view
 
@@ -1272,31 +1286,10 @@ function MR:RefreshWarbandBoardSelection()
 end
 
 local function CreateConcentrationOverview(frame, parent)
-    local concentrationTrackerBtn = CreateFrame("Button", nil, parent, "BackdropTemplate")
-    concentrationTrackerBtn:SetPoint("TOPRIGHT", parent, "TOPRIGHT", 0, 0)
-    concentrationTrackerBtn:SetBackdrop(MakeBackdrop())
-    ns.HookBackdropFrame(concentrationTrackerBtn, "control")
-    WBStylePillButton(concentrationTrackerBtn, false)
-
-    local concentrationTrackerLabel = concentrationTrackerBtn:CreateFontString(nil, "OVERLAY")
-    concentrationTrackerLabel:SetFont(ns.FONT_ROWS, 9, GetFontFlags())
-    concentrationTrackerLabel:SetPoint("CENTER")
-    concentrationTrackerLabel:SetJustifyH("CENTER")
-    concentrationTrackerLabel:SetText(L["AltBoard_TrackAllConcentration"] or "Concentration Popout")
-    concentrationTrackerBtn:SetSize(math.max(125, math.ceil(concentrationTrackerLabel:GetStringWidth()) + 12), 23)
-    ns.RegisterThemedFontString(concentrationTrackerLabel, 0.70, 0.88, 0.85)
-    concentrationTrackerBtn._label = concentrationTrackerLabel
-
-    concentrationTrackerBtn:SetScript("OnClick", function()
+    MR:CreateAltTrackerActions(parent, L["AltBoard_TrackAllConcentration"], function()
         MR:ToggleConcentrationTracker()
     end)
-    concentrationTrackerBtn:SetScript("OnEnter", function(selfBtn)
-        WBStylePillButton(selfBtn, true)
-        concentrationTrackerLabel:SetTextColor(1, 1, 1)
-    end)
-    concentrationTrackerBtn:SetScript("OnLeave", function(selfBtn)
-        WBStylePillButton(selfBtn, false)
-    end)
+
 
     local overviewScroll, overviewContent, overviewScrollUpdate = WBCreateScrollArea(
         parent,
@@ -1784,6 +1777,9 @@ function MR:ToggleWarbandBoard()
         moduleContent:SetSize(520, 1)
 
         self:CreateAltBankPane(frame, frame.viewPages.banks)
+        if frame.viewPages.forever_professions then
+            self:CreateForeverProfessionPane(frame, frame.viewPages.forever_professions)
+        end
 
         frame.charButtons = {}
         frame.charRail = charRail
