@@ -4,6 +4,7 @@ local MR = ns.MR
 local L = LibStub("AceLocale-3.0"):GetLocale(addonName)
 local tracking = ns.Tracking
 local MoveArrayItem = ns.CoreInternals.MoveArrayItem
+local EMPTY_PROGRESS = {}
 
 local function ParseCharacterKey(charKey)
     return MR:ParseCharacterKey(charKey)
@@ -284,11 +285,7 @@ function MR:IsWarbandTrackedRow(mod, row)
     return rowMax ~= nil and rowMax > 0
 end
 
-local function GetAltBoardModuleRows(mod, charData, globalData)
-    if mod.key ~= "custom_tasks" then
-        return mod.rows
-    end
-
+local function GetAltBoardCustomTaskRows(charData, globalData)
     local rows = {}
     local tasks = {}
 
@@ -731,8 +728,9 @@ local function IsAltRowEnabled(self, charData, mod, row)
     return not (settings and settings.hiddenRows and settings.hiddenRows[row.key] == false)
 end
 
-function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
-    if not (self and self:GetCharacters()) then
+function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey, includeDetails)
+    local characters = self and self:GetCharacters()
+    if not characters then
         return {}
     end
     local auditStarted = self._memoryAuditTrace and debugprofilestop and debugprofilestop() or nil
@@ -747,24 +745,27 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
     local currentKey = self:GetCurrentCharacterKey()
     local resetAt = self.GetLastResetTimestamp and self:GetLastResetTimestamp() or 0
     local hiddenChars = (self.db and self.db.profile and self.db.profile.altBoardHiddenCharacters) or {}
+    local orderedModules, concentrationOrderIndex
+    local orderedRowsByModule = detailCharKey ~= false and {} or nil
     local showHidden = showHiddenOverride
     if showHidden == nil then
-        showHidden = self.db and self.db.profile and self.db.profile.altBoardShowHidden == true
-    else
-        showHidden = showHidden == true
+        showHidden = self.db and self.db.profile and self.db.profile.altBoardShowHidden
     end
-    for charKey, charData in pairs(self:GetCharacters()) do
-        if (onlyCharKey == nil or charKey == onlyCharKey) and type(charData) == "table" and type(charData.progress) == "table" then
+    showHidden = showHidden == true
+    for charKey, charData in pairs(characters) do
+        local hidden = hiddenChars[charKey] == true
+        local isCurrent = charKey == currentKey
+        if (onlyCharKey == nil or charKey == onlyCharKey) and (isCurrent or hidden == showHidden)
+            and type(charData) == "table" and type(charData.progress) == "table" then
             local name, realm = ParseCharacterKey(charKey)
             local lastSyncAt = charData.lastSyncAt or 0
             local stale = resetAt > 0 and lastSyncAt > 0 and lastSyncAt < resetAt
-            local hidden = hiddenChars[charKey] == true
             local note = self:GetAltBoardCharacterNote(charKey)
             local savedProfessions = type(charData.professions) == "table" and charData.professions or nil
             local savedConcentration = type(charData.professionConcentration) == "table" and charData.professionConcentration or nil
             local professionLabels = {}
-            local seenProfessionLabels = {}
             if savedProfessions then
+                local seenProfessionLabels = {}
                 for skillLineID, learned in pairs(savedProfessions) do
                     if learned then
                         local label = GetProfessionLabelBySkillLine(skillLineID)
@@ -776,7 +777,7 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                 end
                 table.sort(professionLabels)
             end
-            local includeModuleDetails = detailCharKey == nil or detailCharKey == charKey
+            local includeModuleDetails = includeDetails ~= false and (detailCharKey == nil or detailCharKey == charKey)
             local snapshot = {
                 key = charKey,
                 name = name,
@@ -787,7 +788,7 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                 gold = tonumber(charData.gold),
                 note = note,
                 professionLabels = professionLabels,
-                isCurrent = (charKey == currentKey),
+                isCurrent = isCurrent,
                 stale = stale,
                 hidden = hidden,
                 lastSyncAt = lastSyncAt,
@@ -800,18 +801,19 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
             snapshot._detailsLoaded = includeModuleDetails
 
             if detailCharKey ~= false then
-            for _, mod in ipairs(self:GetOrderedMainModules()) do
+            orderedModules = orderedModules or self:GetOrderedMainModules()
+            for _, mod in ipairs(orderedModules) do
                 if IsAltBoardModule(mod) then
-                    local moduleEnabled = self:GetWarbandCharacterModuleState(charKey, mod)
+                    local moduleEnabled = self:GetWarbandCharacterModuleState(charKey, mod, charData, isCurrent)
                     local isSavedAltStory = not snapshot.isCurrent and type(mod.key) == "string" and mod.key:match("^story_campaign_") ~= nil
                     local moduleVisible = moduleEnabled and (not mod.isVisible or isSavedAltStory or mod:isVisible())
-                    local modProgress = charData.progress[mod.key] or {}
                     local knowsProfession = (not mod.profSkillLine)
                         or (snapshot.isCurrent and self.HasProfessionForModule and self:HasProfessionForModule(mod.profSkillLine))
                         or (savedProfessions and savedProfessions[mod.profSkillLine])
                         or ((not charData.professionsScanned) and (not HasAnyProfessionRecord(savedProfessions)) and savedConcentration and savedConcentration[mod.profSkillLine] ~= nil)
 
                     if moduleVisible and knowsProfession then
+                        local modProgress = charData.progress[mod.key] or EMPTY_PROGRESS
                         if includeModuleDetails and self.PrimeProfessionKnowledgeModuleLabels then
                             self:PrimeProfessionKnowledgeModuleLabels(mod)
                         end
@@ -826,8 +828,16 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                         local moduleTotalRows = 0
                         local moduleDoneRows = 0
 
-                        local sourceRows = GetAltBoardModuleRows(mod, charData, self.db.global)
-                        local orderedRows = mod.key ~= "custom_tasks" and self.GetOrderedRows and self:GetOrderedRows(mod) or sourceRows
+                        local orderedRows
+                        if mod.key == "custom_tasks" then
+                            orderedRows = GetAltBoardCustomTaskRows(charData, self.db.global)
+                        else
+                            orderedRows = orderedRowsByModule[mod]
+                            if not orderedRows then
+                                orderedRows = self.GetOrderedRows and self:GetOrderedRows(mod) or mod.rows
+                                orderedRowsByModule[mod] = orderedRows
+                            end
+                        end
                         for _, row in ipairs(orderedRows) do
                             local rowVisible
                             if self.IsRowVisibleForCharacter then
@@ -852,7 +862,7 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                                     and MR.db.global.customTaskProgress[mod.key]
                                     or nil
                                 local progressSource = accountProgress
-                                    or (row.progressModuleKey and (charData.progress[row.progressModuleKey] or {}))
+                                    or (row.progressModuleKey and (charData.progress[row.progressModuleKey] or EMPTY_PROGRESS))
                                     or modProgress
                                 local rowResetAt = resetAt
                                 if row.resetType == "none" then
@@ -956,7 +966,7 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                     end
                 end
 
-                local concentrationOrderIndex = GetConcentrationOrderIndex(self:GetAltBoardConcentrationOrder())
+                concentrationOrderIndex = concentrationOrderIndex or GetConcentrationOrderIndex(self:GetAltBoardConcentrationOrder())
                 table.sort(snapshot.concentration, function(a, b)
                     local aOrder = concentrationOrderIndex[a.skillLineID] or math.huge
                     local bOrder = concentrationOrderIndex[b.skillLineID] or math.huge
@@ -970,34 +980,33 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
                 end)
             end
 
-            local matchesHiddenFilter = snapshot.isCurrent or (showHidden and hidden) or ((not showHidden) and (not hidden))
-            if matchesHiddenFilter then
-                table.insert(results, snapshot)
-            end
+            table.insert(results, snapshot)
         end
     end
 
-    local characterOrderIndex = GetCharacterOrderIndex(self:GetAltBoardCharacterOrder())
-    table.sort(results, function(a, b)
-        if a.isCurrent ~= b.isCurrent then
-            return a.isCurrent
-        end
-        local aOrder = characterOrderIndex[a.key] or math.huge
-        local bOrder = characterOrderIndex[b.key] or math.huge
-        if aOrder ~= bOrder then
-            return aOrder < bOrder
-        end
-        if a.stale ~= b.stale then
-            return not a.stale
-        end
-        if a.doneRows ~= b.doneRows then
-            return a.doneRows > b.doneRows
-        end
-        if a.realm ~= b.realm then
-            return a.realm < b.realm
-        end
-        return a.name < b.name
-    end)
+    if #results > 1 then
+        local characterOrderIndex = GetCharacterOrderIndex(self:GetAltBoardCharacterOrder())
+        table.sort(results, function(a, b)
+            if a.isCurrent ~= b.isCurrent then
+                return a.isCurrent
+            end
+            local aOrder = characterOrderIndex[a.key] or math.huge
+            local bOrder = characterOrderIndex[b.key] or math.huge
+            if aOrder ~= bOrder then
+                return aOrder < bOrder
+            end
+            if a.stale ~= b.stale then
+                return not a.stale
+            end
+            if a.doneRows ~= b.doneRows then
+                return a.doneRows > b.doneRows
+            end
+            if a.realm ~= b.realm then
+                return a.realm < b.realm
+            end
+            return a.name < b.name
+        end)
+    end
 
     if auditStarted and self.NoteIdleWorkTime then
         self:NoteIdleWorkTime(onlyCharKey and "phase:WarbandDetailBuild" or "phase:WarbandDataBuild", math.max(0, debugprofilestop() - auditStarted))
@@ -1005,8 +1014,8 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey)
     return results
 end
 
-function MR:GetWarbandCharacterModuleState(charKey, mod)
-    local charData = self:GetCharacter(charKey)
+function MR:GetWarbandCharacterModuleState(charKey, mod, charData, isCurrent)
+    charData = charData or self:GetCharacter(charKey)
     if type(charData) ~= "table" or type(mod) ~= "table" then
         return false, false, false, false
     end
@@ -1014,9 +1023,10 @@ function MR:GetWarbandCharacterModuleState(charKey, mod)
     local available = self:IsModuleAvailable(mod) and self:MeetsModuleLevelRequirement(mod, charData)
     local learned = true
     if mod.profSkillLine then
+        if isCurrent == nil then isCurrent = charKey == self:GetCurrentCharacterKey() end
         local professions = type(charData.professions) == "table" and charData.professions or nil
         local concentration = type(charData.professionConcentration) == "table" and charData.professionConcentration or nil
-        learned = (charKey == self:GetCurrentCharacterKey() and self.HasProfessionForModule and self:HasProfessionForModule(mod.profSkillLine))
+        learned = (isCurrent and self.HasProfessionForModule and self:HasProfessionForModule(mod.profSkillLine))
             or (professions and professions[mod.profSkillLine] == true)
             or ((not charData.professionsScanned) and concentration and concentration[mod.profSkillLine] ~= nil)
             or false

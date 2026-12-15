@@ -25,6 +25,25 @@ local WBCreateScrollArea = Warband.WBCreateScrollArea
 local WBPopulateConcentrationTracker = Warband.WBPopulateConcentrationTracker
 local ResetCachedWidget = ns.ResetCachedWidget
 
+local function GetConcentrationSnapshots(data)
+    local summaries
+    for index, snapshot in ipairs(data) do
+        if snapshot.modules then
+            if not summaries then
+                summaries = {}
+                for position, entry in ipairs(data) do summaries[position] = entry end
+            end
+            local summary = {}
+            for key, value in pairs(snapshot) do
+                if key ~= "modules" then summary[key] = value end
+            end
+            summary._detailsLoaded = false
+            summaries[index] = summary
+        end
+    end
+    return summaries or data
+end
+
 function MR:RefreshConcentrationTracker(data)
     local popout = self.concentrationTrackerFrame
     local main = self.mainConcentrationPane
@@ -34,7 +53,8 @@ function MR:RefreshConcentrationTracker(data)
     data = data or self:GetWarbandWeeklyData(nil, false)
     if showPopout then WBPopulateConcentrationTracker(popout, data) end
     if showMain then
-        main.data = self.db.profile.altBoardShowHidden and self:GetWarbandWeeklyData(false, false) or data
+        main.data = self.db.profile.altBoardShowHidden and self:GetWarbandWeeklyData(false, false)
+            or GetConcentrationSnapshots(data)
         main:RenderConcentration()
     end
 end

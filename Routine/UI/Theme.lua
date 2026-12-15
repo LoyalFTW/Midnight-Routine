@@ -2,6 +2,8 @@ local addonName, ns = ...
 if ns.Inactive then return end
 local LSM = LibStub and LibStub:GetLibrary("LibSharedMedia-3.0", true)
 ns.MEDIA_DEFAULT_TOKEN = "__MIDNIGHT_DEFAULT__"
+ns.MEDIA_NONE_TOKEN = "None"
+ns.MEDIA_SOLID_TOKEN = "Solid"
 
 local MEDIA_KIND_TO_LSM = {
     font = LSM and LSM.MediaType.FONT or "font",
@@ -13,6 +15,8 @@ local DEFAULT_FONT_FLAGS = "OUTLINE"
 local GetActiveMediaProfile
 local GetResolvedMediaSetting
 local ResolveSelectedFontPath
+local solidBackgroundColor
+local solidRed, solidGreen, solidBlue
 local fontsReady = false
 local fontValidationCache = {}
 local fontValidationObject
@@ -168,7 +172,8 @@ local function FetchSharedMedia(kind, name, fallback)
 end
 
 local function ResolveMediaPath(kind, name, explicitPath, fallback)
-    if name == ns.MEDIA_DEFAULT_TOKEN then
+    if name == ns.MEDIA_DEFAULT_TOKEN
+        or (kind == "background" and (name == ns.MEDIA_NONE_TOKEN or name == ns.MEDIA_SOLID_TOKEN)) then
         return fallback
     end
 
@@ -184,11 +189,12 @@ local function ResolveMediaPath(kind, name, explicitPath, fallback)
     return fallback
 end
 
-local function HasCustomBackground(profile)
-    return type(profile) == "table"
-        and type(profile.backgroundMedia) == "string"
-        and profile.backgroundMedia ~= ""
-        and profile.backgroundMedia ~= ns.MEDIA_DEFAULT_TOKEN
+local function HasCustomBackground(media)
+    return type(media) == "string"
+        and media ~= ""
+        and media ~= ns.MEDIA_DEFAULT_TOKEN
+        and media ~= ns.MEDIA_NONE_TOKEN
+        and media ~= ns.MEDIA_SOLID_TOKEN
 end
 
 local headerMedia = "Interface\\AddOns\\" .. addonName .. "\\Media\\"
@@ -474,6 +480,24 @@ function ns.ScriptFontForText(text)
     return nil
 end
 
+function ns.GetSolidBackgroundColor(profile)
+    local color = (profile and profile.backgroundColor) or GetResolvedMediaSetting("backgroundColor")
+    if type(color) == "string" and color:match("^#%x%x%x%x%x%x$") then
+        return color
+    end
+    return "#141820"
+end
+
+local function ApplySolidBackgroundColor(profile)
+    local color = ns.GetSolidBackgroundColor(profile)
+    if solidBackgroundColor == color then
+        return false
+    end
+    solidBackgroundColor = color
+    solidRed, solidGreen, solidBlue = ns.Hex(color)
+    return true
+end
+
 function ns.ApplySharedMedia(profile)
     profile = profile or GetActiveMediaProfile()
 
@@ -483,7 +507,11 @@ function ns.ApplySharedMedia(profile)
 
     ns.FONT_HEADERS = ResolveSelectedFontPath(profile)
     ns.FONT_ROWS = ns.FONT_HEADERS
+    ns.BACKGROUND_MEDIA = backgroundMedia
     ns.BACKDROP_FILE = ResolveMediaPath("background", backgroundMedia, backgroundPath, defaultBackground)
+    if backgroundMedia == ns.MEDIA_SOLID_TOKEN then
+        ApplySolidBackgroundColor(profile)
+    end
 
     return ns.FONT_HEADERS, ns.FONT_ROWS, ns.BACKDROP_FILE
 end
@@ -516,9 +544,15 @@ function ns.ApplyBackgroundTexture(texture, r, g, b, a, useInterfaceTheme)
         return
     end
 
-    local profile = GetActiveMediaProfile()
-    local custom = HasCustomBackground(profile)
-    local theme = useInterfaceTheme and not custom and ns.GetInterfaceTheme()
+    local media = ns.BACKGROUND_MEDIA
+    if media == ns.MEDIA_NONE_TOKEN then
+        texture:SetTexture(nil)
+        return
+    end
+
+    local solid = media == ns.MEDIA_SOLID_TOKEN
+    local custom = HasCustomBackground(media)
+    local theme = useInterfaceTheme and not solid and not custom and ns.GetInterfaceTheme()
     local atlas = theme and theme.backgroundAtlas
     if atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(atlas) then
         if texture:GetAtlas() ~= atlas then texture:SetAtlas(atlas) end
@@ -528,7 +562,9 @@ function ns.ApplyBackgroundTexture(texture, r, g, b, a, useInterfaceTheme)
     local bgFile = theme and theme.background or ns.BACKDROP_FILE
     if type(bgFile) == "string" and bgFile ~= "" then
         texture:SetTexture(bgFile)
-        if custom then
+        if solid then
+            texture:SetVertexColor(solidRed, solidGreen, solidBlue, a or 1)
+        elseif custom then
             texture:SetVertexColor(1, 1, 1, a or 1)
         elseif theme then
             texture:SetVertexColor(theme.tint[1], theme.tint[2], theme.tint[3], a or 1)
@@ -661,13 +697,20 @@ local function ApplyNativeTitleArt(panel, theme)
     end
 end
 
-local function ApplyBackdropColor(frame, theme, custom, r, g, b, a)
+local function UsesSolidBackground(frame, media)
+    return media == ns.MEDIA_SOLID_TOKEN and (frame._mrUsePanelTheme or frame._mrBackdropRole == "content")
+end
+
+local function ApplyBackdropColor(frame, theme, media, r, g, b, a)
+    local transparent = media == ns.MEDIA_NONE_TOKEN
+    local solid = media == ns.MEDIA_SOLID_TOKEN
+    local custom = HasCustomBackground(media)
     local art = frame._mrBackdropArt
     local role = frame._mrBackdropRole
     local headerArt = role == "title" or role == "trackerTitle" or (role == "section" and not frame._mrCustomHeader)
     local controlArt = theme and role == "control" and not custom
     local windowTitle = role == "title" or role == "trackerTitle"
-    if theme and windowTitle and not frame._mrNativeTitle then
+    if not transparent and theme and windowTitle and not frame._mrNativeTitle then
         local trim = frame._mrTitleTrimOffsets or {}
         local panel = CreateFrame("Frame", nil, frame, "DefaultPanelFlatTemplate")
         panel:EnableMouse(false)
@@ -717,10 +760,11 @@ local function ApplyBackdropColor(frame, theme, custom, r, g, b, a)
         frame:HookScript("OnSizeChanged", PositionTitlePieces)
     end
     if frame._mrNativeTitle then
-        frame._mrNativeTitle:SetShown(theme ~= nil and windowTitle)
-        local parentColor = frame:GetParent()._mrBackgroundColor
-        frame._mrNativeTitle:SetAlpha(role == "trackerTitle" and parentColor and parentColor[4] or a)
-        if theme then
+        local showNativeTitle = not transparent and theme ~= nil and windowTitle
+        frame._mrNativeTitle:SetShown(showNativeTitle)
+        if showNativeTitle then
+            local parentColor = frame:GetParent()._mrBackgroundColor
+            frame._mrNativeTitle:SetAlpha(role == "trackerTitle" and parentColor and parentColor[4] or a)
             ApplyNativeTitleArt(frame._mrNativeTitle, theme)
             frame._mrNativeTitle._mrPositionTitlePieces()
         end
@@ -730,7 +774,8 @@ local function ApplyBackdropColor(frame, theme, custom, r, g, b, a)
             JoinPanelBorderToTitle(owner, outerBorder, theme)
         end
     end
-    if theme and (headerArt or controlArt or (not custom and frame._mrUsePanelTheme and theme.backgroundAtlas)) then
+    local panelArt = frame._mrUsePanelTheme and not solid and not custom
+    if not transparent and theme and (headerArt or controlArt or (panelArt and theme.backgroundAtlas)) then
         if not art then
             art = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
             art:SetAllPoints()
@@ -774,14 +819,16 @@ local function ApplyBackdropColor(frame, theme, custom, r, g, b, a)
     elseif theme and role == "control" and (frame._mrControlActive or frame:IsMouseOver()) then
         tint = theme.headerColor
     end
-    if custom and not frame._mrCustomHeader then
+    if UsesSolidBackground(frame, media) then
+        r, g, b = solidRed, solidGreen, solidBlue
+    elseif custom and not frame._mrCustomHeader then
         r, g, b = 1, 1, 1
     elseif tint and not frame._mrCustomHeader then
         r, g, b = unpack(tint)
     end
-    local backgroundAlpha = theme and windowTitle and frame._mrNativeTitle and 0 or a
+    local backgroundAlpha = (transparent or (theme and windowTitle and frame._mrNativeTitle)) and 0 or a
     frame._mrOriginalSetBackdropColor(frame, r, g, b, backgroundAlpha)
-    if theme and windowTitle and frame._mrNativeTitle and frame._mrOriginalSetBackdropBorderColor then
+    if not transparent and theme and windowTitle and frame._mrNativeTitle and frame._mrOriginalSetBackdropBorderColor then
         frame._mrOriginalSetBackdropBorderColor(frame, 0, 0, 0, 0)
     end
 end
@@ -838,14 +885,14 @@ local function ApplyBackdropBorder(frame, theme, r, g, b, a)
         end
     end
     local role = frame._mrBackdropRole
-    if theme and frame._mrNativeTitle and (role == "title" or role == "trackerTitle") then
+    if theme and frame._mrNativeTitle and frame._mrNativeTitle:IsShown() and (role == "title" or role == "trackerTitle") then
         a = 0
     end
     frame._mrOriginalSetBackdropBorderColor(frame, r, g, b, a)
 end
 
-local function ApplyBackdropColors(frame, theme, custom)
-    ApplyBackdropColor(frame, theme, custom, unpack(frame._mrBackgroundColor))
+local function ApplyBackdropColors(frame, theme, media)
+    ApplyBackdropColor(frame, theme, media, unpack(frame._mrBackgroundColor))
     local border = frame._mrBorderColor
     if border then
         ApplyBackdropBorder(frame, theme, unpack(border))
@@ -866,10 +913,13 @@ function ns.RefreshFrameBackground(frame)
         local backdrop = frame:GetBackdrop()
         if type(backdrop) == "table" then
             local theme = GetBackdropTheme(frame)
-            local custom = HasCustomBackground(GetActiveMediaProfile())
-            local bgFile = theme and frame._mrUsePanelTheme and not custom and theme.background or ns.BACKDROP_FILE or ResolveDefaultBackground()
+            local media = ns.BACKGROUND_MEDIA
+            local solidColor = UsesSolidBackground(frame, media) and solidBackgroundColor
+            local panelArt = frame._mrUsePanelTheme and not HasCustomBackground(media)
+                and media ~= ns.MEDIA_NONE_TOKEN and media ~= ns.MEDIA_SOLID_TOKEN
+            local bgFile = theme and panelArt and theme.background or ns.BACKDROP_FILE or ResolveDefaultBackground()
             if backdrop.bgFile ~= bgFile or frame._mrAppliedBackdropTheme ~= theme
-                or frame._mrAppliedCustomBackground ~= custom then
+                or frame._mrAppliedBackgroundMedia ~= media then
                 backdrop.bgFile = bgFile
                 if frame._mrUsePanelTheme then
                     backdrop.insets = theme and { left = 3, right = 3, top = 5, bottom = 3 } or frame._mrOriginalBackdropInsets
@@ -877,9 +927,13 @@ function ns.RefreshFrameBackground(frame)
                 frame._mrRefreshingBackground = true
                 frame:SetBackdrop(backdrop)
                 frame._mrAppliedBackdropTheme = theme
-                frame._mrAppliedCustomBackground = custom
-                ApplyBackdropColors(frame, theme, custom)
+                frame._mrAppliedBackgroundMedia = media
+                frame._mrAppliedSolidBackgroundColor = solidColor
+                ApplyBackdropColors(frame, theme, media)
                 frame._mrRefreshingBackground = nil
+            elseif frame._mrAppliedSolidBackgroundColor ~= solidColor then
+                frame._mrAppliedSolidBackgroundColor = solidColor
+                ApplyBackdropColor(frame, theme, media, unpack(color))
             end
         end
     end
@@ -893,6 +947,16 @@ function ns.RefreshAllFrameBackgrounds()
         else
             backdropFrames[frame] = nil
         end
+    end
+end
+
+function ns.RefreshSolidBackgroundColor()
+    if ns.BACKGROUND_MEDIA ~= ns.MEDIA_SOLID_TOKEN or not ApplySolidBackgroundColor() then
+        return
+    end
+    ns.RefreshAllFrameBackgrounds()
+    if ns.MR.ApplyTheme then
+        ns.MR.ApplyTheme()
     end
 end
 
@@ -928,7 +992,7 @@ local function HookFrameBackdrop(frame)
         end
 
         self._mrBackgroundColor = { r or 1, g or 1, b or 1, a or 1 }
-        ApplyBackdropColor(self, GetBackdropTheme(self), HasCustomBackground(GetActiveMediaProfile()), unpack(self._mrBackgroundColor))
+        ApplyBackdropColor(self, GetBackdropTheme(self), ns.BACKGROUND_MEDIA, unpack(self._mrBackgroundColor))
         ns.RefreshFrameBackground(self)
     end
     if type(originalSetBackdropBorderColor) == "function" then

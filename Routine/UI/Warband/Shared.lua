@@ -103,13 +103,19 @@ local function WBStylePillButton(btn, active)
     end
 end
 
+function MR:CancelWarbandBoardRefresh()
+    if self._warbandBoardRefreshTimer then
+        self:CancelTimer(self._warbandBoardRefreshTimer)
+        self._warbandBoardRefreshTimer = nil
+    end
+end
+
 function MR:RequestWarbandBoardRefresh(immediate)
     if not (self and self.altBoardFrame and self.altBoardFrame:IsShown() and self.RefreshWarbandBoard) then
         return
     end
 
     if immediate then
-        self._warbandBoardRefreshQueued = nil
         self:RefreshWarbandBoard()
         return
     end
@@ -123,20 +129,16 @@ function MR:RequestWarbandBoardRefresh(immediate)
         return
     end
 
-    if self._warbandBoardRefreshQueued then
+    if self._warbandBoardRefreshTimer then
         return
     end
 
-    self._warbandBoardRefreshQueued = true
-    C_Timer.After(minInterval, function()
-        if not MR then
-            return
+    self._warbandBoardRefreshTimer = self:ScheduleTimer(function()
+        self._warbandBoardRefreshTimer = nil
+        if self.altBoardFrame and self.altBoardFrame:IsShown() and self.RefreshWarbandBoard then
+            self:RefreshWarbandBoard()
         end
-        MR._warbandBoardRefreshQueued = nil
-        if MR.altBoardFrame and MR.altBoardFrame:IsShown() and MR.RefreshWarbandBoard then
-            MR:RefreshWarbandBoard()
-        end
-    end)
+    end, minInterval)
 end
 
 function MR:RefreshWarbandDataSurfaces()

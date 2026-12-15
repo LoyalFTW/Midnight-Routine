@@ -788,6 +788,12 @@ local function EnsureWarbandConcentrationChip(frame, index)
     return chip
 end
 
+local function ResetWarbandDetailCard(card)
+    ResetCachedWidget(card)
+    card._detailActive = false
+    if card._visibleRows then wipe(card._visibleRows) end
+end
+
 local function PopulateWarbandCharacterView(frame, selected)
     local hideCompleted = MR.db.profile.altBoardHideCompleted == true
     frame.hideCompletedBtn._label:SetText(hideCompleted and (L["AltBoard_ShowCompleted"] or "Show Completed") or (L["AltBoard_HideCompleted"] or "Hide Completed"))
@@ -921,6 +927,7 @@ local function PopulateWarbandCharacterView(frame, selected)
 
         if hideCompletedRows and #visibleRows == 0 then
             cardIndex = cardIndex - 1
+            ResetWarbandDetailCard(card)
             card:Hide()
         else
             local mr, mg, mb = WBHexColor(moduleEntry.color, 1, 1, 1)
@@ -954,7 +961,7 @@ local function PopulateWarbandCharacterView(frame, selected)
             yOff = yOff + moduleY + 18
         end
     end
-    HideUnusedWidgets(frame._detailCards, cardIndex, ResetCachedWidget)
+    HideUnusedWidgets(frame._detailCards, cardIndex, ResetWarbandDetailCard)
     RenderWarbandDetailRows(frame)
 
     if yOff == 0 and hideCompletedRows and frame.detailEmptyLabel then
@@ -1092,7 +1099,9 @@ function MR:RefreshWarbandBoard(reuseData)
     local reusedData = reuseData and type(frame._data) == "table"
     local data = reusedData and frame._data or nil
     if type(data) ~= "table" then
-        data = self:GetWarbandWeeklyData(nil, frame.selectedCharKey or self:GetCurrentCharacterKey())
+        self:CancelWarbandBoardRefresh()
+        data = self:GetWarbandWeeklyData(nil, frame.selectedCharKey or self:GetCurrentCharacterKey(), nil,
+            activeView.needsCharacterDetails == true)
         frame._data = data
     end
     if reusedData then
@@ -1151,13 +1160,19 @@ function MR:RefreshWarbandBoard(reuseData)
                     entry.modules = nil
                     entry._detailsLoaded = false
                 end
-                if entry.key == selected.key then
+                if entry == selected then
                     data[index] = detail
                 end
             end
-            frame._data = data
+            for index, entry in ipairs(listData) do
+                if entry == selected then
+                    listData[index] = detail
+                    break
+                end
+            end
+            selected = detail
+            SortBoardCharacters(listData, characterSortKey)
             self._warbandBoardDetailBuildCount = (self._warbandBoardDetailBuildCount or 0) + 1
-            return self:RefreshWarbandBoard(true)
         end
     end
 
@@ -1823,6 +1838,7 @@ function MR:ToggleWarbandBoard()
             end
         end)
         frame:SetScript("OnHide", function()
+            MR:CancelWarbandBoardRefresh()
             if MR._currencyBrowserAnchor == frame and MR.HideCurrencyBrowserFrame then
                 MR:HideCurrencyBrowserFrame()
             end
@@ -1838,7 +1854,7 @@ function MR:ToggleWarbandBoard()
                 ResetSelectableWidget(button)
             end
             for _, card in ipairs(frame._detailCards or {}) do
-                ResetCachedWidget(card)
+                ResetWarbandDetailCard(card)
             end
             for _, row in ipairs(frame._detailRowPool or {}) do
                 ResetCachedWidget(row)

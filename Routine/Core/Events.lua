@@ -2,8 +2,9 @@ local _, ns = ...
 if ns.Inactive then return end
 local MR = ns.MR
 
-function MR:RestoreSavedManagedWindows()
-    if not self.db or self:IsManagedWindowsBundleHidden() or self._instanceFramesHidden then
+function MR:RestoreSavedManagedWindows(refreshShown)
+    if not self.db or self._autoHideOnLoginPending or self._toggleRestoreState
+        or self:IsManagedWindowsBundleHidden() or self._instanceFramesHidden then
         return
     end
     local windows = {
@@ -19,7 +20,7 @@ function MR:RestoreSavedManagedWindows()
         local ensure = self[window[3]]
         if self:GetManagedWindowOpen(window[1])
             and type(ensure) == "function"
-            and not (frame and frame.IsShown and frame:IsShown()) then
+            and (refreshShown or not (frame and frame.IsShown and frame:IsShown())) then
             ensure(self)
         end
     end
@@ -51,7 +52,8 @@ function MR:OnEnteringWorld()
     local temporarilyHidden = self._toggleRestoreState ~= nil
     local mainPanelOpen = self:GetMainPanelOpen()
 
-    local managedBundleVisible = not self:IsManagedWindowsBundleHidden()
+    local managedBundleVisible = not temporarilyHidden and not self._autoHideOnLoginPending
+        and not self:IsManagedWindowsBundleHidden()
     local trackingSurfaceRequested = managedBundleVisible and (
         mainPanelOpen
         or self:GetManagedWindowOpen("renownOpen")
@@ -67,7 +69,7 @@ function MR:OnEnteringWorld()
     local shouldHideFrames = self:ShouldHideFramesInCurrentInstance()
 
     if not shouldHideFrames then
-        local shouldBuildMainFrame = mainPanelOpen
+        local shouldBuildMainFrame = mainPanelOpen and managedBundleVisible
         if shouldBuildMainFrame and not self.frame then
             self:BuildUI()
         end
@@ -104,26 +106,7 @@ function MR:OnEnteringWorld()
             "UPDATE_FACTION",
         }, 1, "OnRenownUpdate")
     end
-    if not shouldHideFrames and not temporarilyHidden and not self:IsManagedWindowsBundleHidden() then
-        if self:GetManagedWindowOpen("renownOpen") and self.EnsureRenownShown then
-            self:EnsureRenownShown()
-        end
-        if self.EnsureSkillsShown and self:GetManagedWindowOpen("skillsOpen") then
-            self:EnsureSkillsShown()
-        end
-        if self:GetManagedWindowOpen("raresOpen") and self.EnsureRaresShown then
-            self:EnsureRaresShown()
-        end
-        if self:GetManagedWindowOpen("gatheringLocOpen") and self.EnsureGatheringLocationsShown then
-            self:EnsureGatheringLocationsShown()
-        end
-        if self:GetManagedWindowOpen("concentrationTrackerOpen") and self.EnsureConcentrationTrackerShown then
-            self:EnsureConcentrationTrackerShown()
-        end
-        if self:GetManagedWindowOpen("foreverProfessionTrackerOpen") and self.EnsureForeverProfessionTrackerShown then
-            self:EnsureForeverProfessionTrackerShown()
-        end
-    end
+    self:RestoreSavedManagedWindows(true)
     if trackingSurfaceRequested and self.db.profile.peekOnHover and self.ApplyPeekOnHover then
         if self._enteringWorldPeekTimer then
             self:CancelTimer(self._enteringWorldPeekTimer)

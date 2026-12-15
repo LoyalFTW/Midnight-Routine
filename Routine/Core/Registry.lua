@@ -342,7 +342,11 @@ end
 
 local function OrderedRowsCacheMatches(cache, sourceRows, savedOrder)
     local savedCount = savedOrder and #savedOrder or 0
-    if not cache or #cache.sourceRows ~= #sourceRows or #cache.savedOrder ~= savedCount then
+    if not cache or #cache.sourceRows ~= #sourceRows then
+        return false
+    end
+    local cachedOrder = cache.savedOrder
+    if (cachedOrder and #cachedOrder or 0) ~= savedCount then
         return false
     end
     for index, row in ipairs(sourceRows) do
@@ -352,7 +356,7 @@ local function OrderedRowsCacheMatches(cache, sourceRows, savedOrder)
     end
     if savedOrder then
         for index, rowKey in ipairs(savedOrder) do
-            if cache.savedOrder[index] ~= rowKey then
+            if cachedOrder[index] ~= rowKey then
                 return false
             end
         end
@@ -361,10 +365,17 @@ local function OrderedRowsCacheMatches(cache, sourceRows, savedOrder)
 end
 
 local function CacheOrderedRows(mod, sourceRows, savedOrder, rows)
-    local sourceSnapshot = {}
-    local orderSnapshot = {}
-    for index, row in ipairs(sourceRows) do sourceSnapshot[index] = row end
-    if savedOrder then
+    local sourceSnapshot = rows
+    for index, row in ipairs(sourceRows) do
+        if rows[index] ~= row then
+            sourceSnapshot = {}
+            for sourceIndex, sourceRow in ipairs(sourceRows) do sourceSnapshot[sourceIndex] = sourceRow end
+            break
+        end
+    end
+    local orderSnapshot
+    if savedOrder and #savedOrder > 0 then
+        orderSnapshot = {}
         for index, rowKey in ipairs(savedOrder) do orderSnapshot[index] = rowKey end
     end
     mod._orderedRowsCache = {
@@ -392,14 +403,12 @@ function MR:GetOrderedRows(mod)
 
     local ordered = {}
     for index, row in ipairs(mod.rows) do
-        ordered[#ordered + 1] = { row = row, index = index }
+        ordered[#ordered + 1] = { row = row, index = index, patchOrder = self:GetPatchSortOrder(self:GetRowPatchKey(mod, row)) }
     end
 
     table.sort(ordered, function(a, b)
-        local ao = self:GetPatchSortOrder(self:GetRowPatchKey(mod, a.row))
-        local bo = self:GetPatchSortOrder(self:GetRowPatchKey(mod, b.row))
-        if ao ~= bo then
-            return ao < bo
+        if a.patchOrder ~= b.patchOrder then
+            return a.patchOrder < b.patchOrder
         end
         return a.index < b.index
     end)
@@ -640,32 +649,29 @@ function MR:GetOrderedMainModules(expansionKey)
     return result
 end
 
-function MR:GetActiveModuleStorage(expansionKey)
+function MR:GetActiveModuleStorage(expansionKey, characterLayout)
     if not (self and self.db) then
         return nil
     end
 
     expansionKey = expansionKey or self:GetSelectedExpansionKey()
-
-    if self:IsCharacterWindowLayoutEnabled() then
-        self.db.char.expansionModuleStates = self.db.char.expansionModuleStates or {}
+    if characterLayout ~= nil then
+        local settings = characterLayout and self.db.char or self.db.profile
         if expansionKey == "midnight" then
-            self.db.char.modules = self.db.char.modules or {}
-            self.db.char.expansionModuleStates[expansionKey] = self.db.char.modules
-        else
-            self.db.char.expansionModuleStates[expansionKey] = self.db.char.expansionModuleStates[expansionKey] or {}
+            return settings.modules
         end
-        return self.db.char.expansionModuleStates[expansionKey]
+        return settings.expansionModuleStates and settings.expansionModuleStates[expansionKey]
     end
 
-    self.db.profile.expansionModuleStates = self.db.profile.expansionModuleStates or {}
+    local settings = self:IsCharacterWindowLayoutEnabled() and self.db.char or self.db.profile
+    settings.expansionModuleStates = settings.expansionModuleStates or {}
     if expansionKey == "midnight" then
-        self.db.profile.modules = self.db.profile.modules or {}
-        self.db.profile.expansionModuleStates[expansionKey] = self.db.profile.modules
+        settings.modules = settings.modules or {}
+        settings.expansionModuleStates[expansionKey] = settings.modules
     else
-        self.db.profile.expansionModuleStates[expansionKey] = self.db.profile.expansionModuleStates[expansionKey] or {}
+        settings.expansionModuleStates[expansionKey] = settings.expansionModuleStates[expansionKey] or {}
     end
-    return self.db.profile.expansionModuleStates[expansionKey]
+    return settings.expansionModuleStates[expansionKey]
 end
 
 function MR:GetActiveProfessionModuleStorage(charData)
@@ -746,7 +752,20 @@ function MR:SetModuleOrder(orderedKeys, expansionKey)
     self._orderedAllModulesCache = nil
 end
 
-function MR:IsModuleEnabled(key)
+function MR:IsModulePatchEnabled(mod)
+    if self:IsPatchEnabled(mod.patchKey, mod.key) then
+        return true
+    end
+    for _, row in ipairs(mod.rows or {}) do
+        local patchKey = self:GetRowPatchKey(mod, row)
+        if patchKey ~= mod.patchKey and self:IsPatchEnabled(patchKey, mod.key) then
+            return true
+        end
+    end
+    return false
+end
+
+function MR:IsModuleEnabled(key, characterLayout, autoEnableNewModules)
     local mod = self.moduleByKey[key]
     if self.isForever and mod and not (mod.foreverAvailable or self:GetModuleExpansionKey(mod) == "forever") then
         return false
@@ -756,24 +775,18 @@ function MR:IsModuleEnabled(key)
     end
     local professionSource = self.GetMainFrameProgressSource and self:GetMainFrameProgressSource() or nil
     local storage = (mod and mod.profSkillLine) and self:GetActiveProfessionModuleStorage(professionSource)
-        or self:GetActiveModuleStorage(self:GetModuleExpansionKey(mod or key))
+        or self:GetActiveModuleStorage(self:GetModuleExpansionKey(mod or key), characterLayout)
     local s = storage and storage[key]
     if mod and mod.profSkillLine and self.HasProfessionForModule and not self:HasProfessionForModule(mod.profSkillLine, professionSource) then
         return false
     end
-    if mod and not self:IsPatchEnabled(mod.patchKey, key) then
-        local hasEnabledPatchRows = false
-        for _, row in ipairs(mod.rows or {}) do
-            if self:GetRowPatchKey(mod, row) ~= mod.patchKey and self:IsPatchEnabled(self:GetRowPatchKey(mod, row), key) then
-                hasEnabledPatchRows = true
-                break
-            end
-        end
-        if not hasEnabledPatchRows then
-            return false
-        end
+    if mod and not self:IsModulePatchEnabled(mod) then
+        return false
     end
-    if not s and not self:ShouldAutoEnableNewModules() and not self:IsModuleKnown(key) then
+    if autoEnableNewModules == nil then
+        autoEnableNewModules = self:ShouldAutoEnableNewModules()
+    end
+    if not s and not autoEnableNewModules and not self:IsModuleKnown(key) then
         return false
     end
     if mod and mod.profSkillLine then

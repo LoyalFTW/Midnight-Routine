@@ -529,10 +529,13 @@ function MR:IsCharacterWindowLayoutEnabled()
     return self.db and self.db.profile and self.db.profile.characterWindowLayout == true
 end
 
-function MR:GetWindowLayoutValue(key)
+function MR:GetWindowLayoutValue(key, characterLayout)
     if not (self and self.db and key) then return nil end
 
-    if self:IsCharacterWindowLayoutEnabled() then
+    if characterLayout == nil then
+        characterLayout = self:IsCharacterWindowLayoutEnabled()
+    end
+    if characterLayout then
         local charLayout = self.db.char and self.db.char.windowLayout
         if charLayout and charLayout[key] ~= nil then
             return charLayout[key]

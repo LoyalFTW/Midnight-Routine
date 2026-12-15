@@ -41,10 +41,11 @@ local GetFontFlags = ns.GetFontFlags
 local ZONES = MR.tracker:CreateRareCatalog(MR, L)
 for _, zone in ipairs(ZONES) do
     for index, rare in ipairs(zone.rares) do
-        if rare[6] then
-            local localized = {}
-            for key, value in pairs(rare) do localized[key] = value end
-            zone.rares[index] = localized
+        local resolvesQuest = not rare[2] and zone.resolveQuestIDs ~= false and rare.resolveQuestID ~= false
+        if rare.catalogEntry and (resolvesQuest or (zone.achievId and not rare[6])) then
+            local copy = {}
+            for key, value in pairs(rare) do copy[key] = value end
+            zone.rares[index] = copy
         end
     end
 end
@@ -181,25 +182,29 @@ local function AddWarbandRareTooltipLines(tip, rare)
     end
 end
 
-local rareByNpcID, indexedZones, indexedZoneCount
+local zoneByNpcID, indexedZones, indexedZoneCount
 
 local function GetRareByNpcID(npcID)
     local zones = MR.isForever and ns.Forever.GetRareZones() or ZONES
-    if not rareByNpcID or indexedZones ~= zones or indexedZoneCount ~= #zones then
-        rareByNpcID, indexedZones, indexedZoneCount = {}, zones, #zones
+    if not zoneByNpcID or indexedZones ~= zones or indexedZoneCount ~= #zones then
+        zoneByNpcID, indexedZones, indexedZoneCount = {}, zones, #zones
         for _, zone in ipairs(zones) do
-            for zoneIdx, rare in ipairs(zone.rares) do
+            for _, rare in ipairs(zone.rares) do
                 if rare[6] then
-                    rareByNpcID[rare[6]] = { rare = rare, zone = zone, zoneIdx = zoneIdx }
+                    zoneByNpcID[rare[6]] = zone
                 end
             end
         end
     end
-    return rareByNpcID[npcID]
+    local zone = zoneByNpcID[npcID]
+    if not zone then return end
+    for index = #zone.rares, 1, -1 do
+        local rare = zone.rares[index]
+        if rare[6] == npcID then return rare, zone, index end
+    end
 end
 
-local function AddUnitRareTooltipLines(tooltip, entry)
-    local rare = entry.rare
+local function AddUnitRareTooltipLines(tooltip, rare, zone, zoneIndex)
     local flagged = IsRareQuestCompleted(rare)
     if flagged then SyncRareKillRecord(rare[2]) end
     local killStat = GetRareTrackedKillStatus(rare) or (flagged and "today") or nil
@@ -209,7 +214,7 @@ local function AddUnitRareTooltipLines(tooltip, entry)
         tooltip:AddLine(L["Rares_Tooltip_KilledToday"], 0.20, 0.85, 0.45)
     elseif killStat == "week" then
         tooltip:AddLine(L["Rares_Tooltip_KilledWeek"], 0.85, 0.65, 0.10)
-    elseif IsAchievementCriteriaCompleted(entry.zone.achievId, entry.zoneIdx, rare) then
+    elseif IsAchievementCriteriaCompleted(zone.achievId, zoneIndex, rare) then
         tooltip:AddLine(L["Rares_Tooltip_EverKilled"], 0.88, 0.70, 0.12)
     else
         tooltip:AddLine(L["Rares_Tooltip_NotKilled"], 0.50, 0.50, 0.50)
@@ -225,8 +230,9 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and
         if issecretvalue and issecretvalue(guid) then return end
         pcall(function()
             local npcID = guid and MR:GetRareNPCIDFromGUID(guid)
-            local entry = npcID and GetRareByNpcID(npcID)
-            if entry then AddUnitRareTooltipLines(tooltip, entry) end
+            if not npcID then return end
+            local rare, zone, index = GetRareByNpcID(npcID)
+            if rare then AddUnitRareTooltipLines(tooltip, rare, zone, index) end
         end)
     end)
 end
@@ -317,6 +323,7 @@ local lastWarbandShiftState = false
 local BuildRaresFrame
 local RefreshRaresFrame
 local LayoutRaresFrame
+local RenderRaresViewport
 local PopulateRaresConfig
 
 local RARES_UPDATE_INTERVAL = 0.05
@@ -393,10 +400,8 @@ local function GetVisibleZones()
     return result
 end
 
-local function QueueZoneRareNames(zone)
-    for _, rare in ipairs(zone.rares) do
-        rare[1] = MR:GetLocalizedRareName(rare[6], rare[1])
-    end
+local function GetRareDisplayName(rare)
+    return MR:GetLocalizedRareName(rare[6], rare[1])
 end
 
 function MR:OnLocalizedRareNamesChanged()
@@ -409,10 +414,9 @@ function MR:OnLocalizedRareNamesChanged()
     for _, zone in ipairs(raresFrame.visibleZones or {}) do
         local body = raresFrame.zoneData[zone.key] and raresFrame.zoneData[zone.key].body
         if body and body:IsShown() then
-            QueueZoneRareNames(zone)
             for index, rare in ipairs(body.visibleRares or {}) do
                 local label = body.nameLbls[index]
-                if label then label:SetText(rare[1]) end
+                if label then label:SetText(GetRareDisplayName(rare)) end
             end
         end
     end
@@ -494,7 +498,7 @@ local function CreateRareRow(body)
         local killStat, achieved = UpdateRareRowVisual(hit, true)
         ns.ShowTooltip(hit, {
             build = function(tooltip)
-                tooltip:AddLine(rare[1], 1, 1, 1)
+                tooltip:AddLine(GetRareDisplayName(rare), 1, 1, 1)
                 if killStat == "today" then
                     tooltip:AddLine(L["Rares_Tooltip_KilledToday"], 0.20, 0.85, 0.45)
                 elseif killStat == "week" then
@@ -527,9 +531,10 @@ local function CreateRareRow(body)
         local rare = hit._rare
         if button ~= "LeftButton" or not (rare and rare[3] and rare[4] and rare[5]) then return end
 
+        local name = GetRareDisplayName(rare)
         local target = MR.isForever and ns.Forever.GetRareWaypoint(rare) or {
-            label = rare[1],
-            waypointTitle = rare[1],
+            label = name,
+            waypointTitle = name,
             zone = rare[3],
             x = rare[4],
             y = rare[5],
@@ -537,7 +542,7 @@ local function CreateRareRow(body)
         if not target then return end
         local ok, source = MR:SetWaypoint(target)
         if ok then
-            print(string.format(L["Waypoint_Set"], source, rare[1], target.x, target.y))
+            print(string.format(L["Waypoint_Set"], source, name, target.x, target.y))
             if MR.isForever then ns.Forever.AdvanceRareWaypoint(rare) end
         else
             print(L["Waypoint_Unavailable"])
@@ -552,8 +557,36 @@ local function GetRareVisibilityKey(zone, rare, index)
     return zone.key .. ":" .. id
 end
 
+local function IsRareVisible(hidden, hideKilled, zone, rare, index)
+    return not (hidden and hidden[GetRareVisibilityKey(zone, rare, index)])
+        and not (hideKilled and GetRareKillState(rare) == "today")
+end
+
+local function CountVisibleRares(db, zone)
+    local hidden = db.raresHiddenEntries and next(db.raresHiddenEntries) and db.raresHiddenEntries
+    if not db.raresHideKilled and not hidden then return #zone.rares end
+    local count = 0
+    for index, rare in ipairs(zone.rares) do
+        if IsRareVisible(hidden, db.raresHideKilled, zone, rare, index) then count = count + 1 end
+    end
+    return count
+end
+
+local function ResetRareRow(hit)
+    if hoveredWarbandHit == hit then
+        hoveredWarbandHit = nil
+        ns.HideOwnedTooltip(hit)
+    end
+    hit._rare = nil
+    hit._zone = nil
+    hit._zoneIdx = nil
+    hit._mrHover = nil
+    hit:Hide()
+end
+
 local function PopulateZoneRows(data)
     local db = MR.db and MR.db.profile or {}
+    local hidden = db.raresHiddenEntries and next(db.raresHiddenEntries) and db.raresHiddenEntries
     local zone = data.zone
     local body = data.body
     local visibleRares, zoneIdxList = body.visibleRares, body.zoneIdxList
@@ -561,8 +594,7 @@ local function PopulateZoneRows(data)
     wipe(zoneIdxList)
 
     for zIdx, rare in ipairs(zone.rares) do
-        if not (db.raresHiddenEntries and db.raresHiddenEntries[GetRareVisibilityKey(zone, rare, zIdx)])
-            and not (db.raresHideKilled and GetRareKillState(rare) == "today") then
+        if IsRareVisible(hidden, db.raresHideKilled, zone, rare, zIdx) then
             visibleRares[#visibleRares + 1] = rare
             zoneIdxList[#zoneIdxList + 1] = zIdx
         end
@@ -575,76 +607,57 @@ local function PopulateZoneRows(data)
             body.rowBtns[i] = hit
             body.dotList[i] = hit._dot
             body.nameLbls[i] = hit._lbl
+        elseif hit._mrHover and hit._rare ~= rare then
+            ResetRareRow(hit)
         end
         hit._rare = rare
         hit._zone = zone
         hit._zoneIdx = zoneIdxList[i]
-        hit._lbl:SetText(rare[1])
-        UpdateRareRowVisual(hit, hit._mrHover)
+        hit._lbl:SetText(GetRareDisplayName(rare))
         hit:Show()
     end
 
     for i = #visibleRares + 1, #body.rowBtns do
-        local hit = body.rowBtns[i]
-        if hoveredWarbandHit == hit then
-            hoveredWarbandHit = nil
-            ns.HideOwnedTooltip(hit)
-        end
-        hit._rare = nil
-        hit._zone = nil
-        hit._zoneIdx = nil
-        hit._mrHover = nil
-        hit:Hide()
+        ResetRareRow(body.rowBtns[i])
     end
 end
 
 local ToggleZoneCollapsed
 
-local function EnsureZoneSection(f, zone)
-    local data = f.zoneData[zone.key]
-    if data then
-        data.zone = zone
-        data.name:SetText(zone.label)
-        return data
-    end
-
-    local db = MR.db and MR.db.profile or {}
+local function CreateZoneSection(f)
     local content = f._content
-    local zoneHeaderFontSize = math.max(8, db.raresFontSize or 9)
-    data = { zone = zone, bodyHeight = 0 }
+    local data = {}
 
     local zHdr = CreateFrame("Button", nil, content, "BackdropTemplate")
     zHdr:SetHeight(ZONE_HDR_H)
     zHdr:SetBackdrop(MakeBackdrop())
     ns.HookBackdropFrame(zHdr, "settingsSection")
 
-    local arrow = zHdr:CreateFontString(nil, "OVERLAY")
-    arrow:SetFont(ns.FONT_ROWS, zoneHeaderFontSize, GetFontFlags())
+    local arrow = zHdr:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     arrow:SetPoint("LEFT", zHdr, "LEFT", 9, 1)
 
-    local zName = zHdr:CreateFontString(nil, "OVERLAY")
-    zName:SetFont(ns.FONT_HEADERS, math.max(9, zoneHeaderFontSize + 1), GetFontFlags())
+    local zName = zHdr:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     zName:SetPoint("LEFT", arrow, "RIGHT", 5, 0)
     zName:SetPoint("RIGHT", zHdr, "RIGHT", -50, 0)
     zName:SetTextColor(0.90, 0.92, 0.90)
     zName:SetJustifyH("LEFT")
     zName:SetWordWrap(false)
-    zName:SetText(zone.label)
 
-    local zCount = zHdr:CreateFontString(nil, "OVERLAY")
-    zCount:SetFont(ns.FONT_ROWS, zoneHeaderFontSize, GetFontFlags())
+    local zCount = zHdr:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     zCount:SetPoint("RIGHT", zHdr, "RIGHT", -9, 0)
     zCount:SetJustifyH("RIGHT")
 
     zHdr:SetScript("OnClick", function()
-        ToggleZoneCollapsed(f, data.zone.key)
+        if data.zone then ToggleZoneCollapsed(f, data.zone.key) end
     end)
     zHdr:SetScript("OnEnter", function()
+        if not data.zone then return end
         local cr, cg, cb = GetZoneColor(data.zone)
         zHdr:SetBackdropColor(0.030 + cr * 0.070, 0.035 + cg * 0.070, 0.045 + cb * 0.070, 0.98)
         zHdr:SetBackdropBorderColor(cr * 0.68, cg * 0.68, cb * 0.68, 0.95)
     end)
     zHdr:SetScript("OnLeave", function()
+        if not data.zone then return end
         local cr, cg, cb = GetZoneColor(data.zone)
         local alpha = GetRaresAlpha()
         zHdr:SetBackdropColor(0.020 + cr * 0.040, 0.025 + cg * 0.040, 0.032 + cb * 0.040, 0.94 * alpha)
@@ -684,33 +697,29 @@ local function EnsureZoneSection(f, zone)
     data.barBg = barBg
     data.body = body
 
-    f.zoneData[zone.key] = data
-    StyleZoneSection(data)
     return data
+end
+
+local function ResetZoneRows(data)
+    local body = data.body
+    for _, hit in ipairs(body.rowBtns) do ResetRareRow(hit) end
+    wipe(body.visibleRares)
+    wipe(body.zoneIdxList)
+end
+
+local function ReleaseZoneSection(frame, key, data)
+    ResetZoneRows(data)
+    data.zone = nil
+    data.header:Hide()
+    data.barBg:Hide()
+    data.body:Hide()
+    frame.zoneData[key] = nil
+    frame.zonePool[#frame.zonePool + 1] = data
 end
 
 local function ApplyRaresZones(f)
     local visible = GetVisibleZones()
     local singleZone = #visible == 1
-    local shown = {}
-
-    for _, zone in ipairs(visible) do
-        local data = EnsureZoneSection(f, zone)
-        shown[zone.key] = true
-        local isCollapsed = (not singleZone) and collapsed[zone.key]
-        if not isCollapsed then
-            QueueZoneRareNames(zone)
-            PopulateZoneRows(data)
-        end
-    end
-
-    for key, data in pairs(f.zoneData) do
-        if not shown[key] then
-            data.header:Hide()
-            data.barBg:Hide()
-            data.body:Hide()
-        end
-    end
 
     f.visibleZones = visible
     f.zonesKey = GetVisibleZonesKey(visible)
@@ -730,11 +739,6 @@ ToggleZoneCollapsed = function(f, zoneKey)
     if MR.db then
         if not MR.db.profile.raresCollapsed then MR.db.profile.raresCollapsed = {} end
         MR.db.profile.raresCollapsed[zoneKey] = collapsed[zoneKey]
-    end
-    local data = f.zoneData[zoneKey]
-    if data and not collapsed[zoneKey] then
-        QueueZoneRareNames(data.zone)
-        PopulateZoneRows(data)
     end
     LayoutRaresFrame(f)
     RefreshRaresFrame()
@@ -925,7 +929,13 @@ BuildRaresFrame = function()
     ApplyRaresFrameUpdater(f)
 
     f.zoneData = {}
+    f.zonePool = {}
+    f.zoneLayouts = {}
+    f.zoneLayoutsByKey = {}
     f.visibleZones = {}
+    scroll:HookScript("OnVerticalScroll", function() RenderRaresViewport(f) end)
+    scroll:HookScript("OnSizeChanged", function() RenderRaresViewport(f) end)
+    scroll:HookScript("OnShow", function() RenderRaresViewport(f) end)
     content:SetHeight(1)
 
     local dragger = CreateFrame("Frame", nil, f)
@@ -1002,57 +1012,52 @@ BuildRaresFrame = function()
     return f
 end
 
+local function RefreshZoneSection(data)
+    if not data.body:IsShown() then return end
+    local zone = data.zone
+    local cr, cg, cb = GetZoneColor(zone)
+    local numDone, numTotal = GetZoneStatus(zone)
+    data.count:SetText(string.format("%d/%d", numDone, numTotal))
+    local barW = data.barBg:GetWidth()
+    if barW and barW > 0 then
+        local pct = numTotal > 0 and (numDone / numTotal) or 0
+        data.barFill:SetWidth(math.max(1, barW * pct))
+        if numDone >= numTotal then
+            data.barFill:SetColorTexture(0.90, 0.78, 0.18, 1)
+        else
+            data.barFill:SetColorTexture(cr, cg, cb, 0.80)
+        end
+    end
+    for index = 1, #data.body.visibleRares do
+        local hit = data.body.rowBtns[index]
+        UpdateRareRowVisual(hit, hit._mrHover)
+    end
+end
+
 RefreshRaresFrame = function()
     if not raresFrame or not raresFrame:IsShown() then return end
     MR._raresWindowRefreshCount = (MR._raresWindowRefreshCount or 0) + 1
     if MR.NoteRefreshSource then MR:NoteRefreshSource("Rares:Refresh", true) end
 
     local db = MR.db and MR.db.profile or {}
-    local zoneData = raresFrame.zoneData or {}
-
     if db.raresHideKilled then
-        local relayout = false
-        for _, zone in ipairs(raresFrame.visibleZones or {}) do
-            local zd = zoneData[zone.key]
-            local body = zd and zd.body
-            if body and body:IsShown() then
-                for _, rare in ipairs(body.visibleRares) do
-                    if GetRareKillState(rare) == "today" then
-                        PopulateZoneRows(zd)
-                        relayout = true
-                        break
-                    end
+        for _, layout in ipairs(raresFrame.zoneLayouts) do
+            if layout.open and layout.visibleCount ~= CountVisibleRares(db, layout.zone) then
+                LayoutRaresFrame(raresFrame)
+                return
+            end
+        end
+        for _, data in pairs(raresFrame.zoneData) do
+            for _, rare in ipairs(data.body.visibleRares) do
+                if GetRareKillState(rare) == "today" then
+                    LayoutRaresFrame(raresFrame)
+                    return
                 end
             end
         end
-        if relayout then LayoutRaresFrame(raresFrame) end
     end
 
-    for _, zone in ipairs(raresFrame.visibleZones or {}) do
-        local zd = zoneData[zone.key]
-        local body = zd and zd.body
-        if body and body:IsShown() then
-            local cr, cg, cb = GetZoneColor(zone)
-            local numDone, numTotal = GetZoneStatus(zone)
-            zd.count:SetText(string.format("%d/%d", numDone, numTotal))
-            local barW = zd.barBg:GetWidth()
-            if barW and barW > 0 then
-                local pct = numTotal > 0 and (numDone / numTotal) or 0
-                zd.barFill:SetWidth(math.max(1, barW * pct))
-                if numDone >= numTotal then
-                    zd.barFill:SetColorTexture(0.90, 0.78, 0.18, 1)
-                else
-                    zd.barFill:SetColorTexture(cr, cg, cb, 0.80)
-                end
-            end
-            for i = 1, #body.visibleRares do
-                local hit = body.rowBtns[i]
-                if hit then
-                    UpdateRareRowVisual(hit, hit._mrHover)
-                end
-            end
-        end
-    end
+    for _, data in pairs(raresFrame.zoneData) do RefreshZoneSection(data) end
 
     if raresFrame.UpdateScrollBar then raresFrame.UpdateScrollBar() end
 end
@@ -1463,80 +1468,132 @@ PopulateRaresConfig = function(f)
     end
 end
 
-LayoutRaresFrame = function(frame)
-    if not frame or not frame._content then return end
-    MR._raresWindowLayoutCount = (MR._raresWindowLayoutCount or 0) + 1
-    if MR.NoteRefreshSource then MR:NoteRefreshSource("Rares:Layout", true) end
+local function LayoutZoneSection(frame, data, layout, newZone)
     local db = MR.db and MR.db.profile or {}
     local width = db.raresWidth or DEFAULT_W
     local cols = width >= 220 and COLS or 1
     local rowHeight = GetRowH()
-    local scrollInset = 8
-    local innerW = width - scrollInset - (OUTER_PAD * 2)
-    local colW = innerW / cols
-    local yOff = 2
-    local singleZone = #(frame.visibleZones or {}) == 1
+    local colW = (width - 8 - OUTER_PAD * 2) / cols
+    local fontSize = db.raresFontSize or 9
+    local fontFlags = GetFontFlags()
 
-    frame:SetWidth(width)
-    frame._content:SetWidth(width - scrollInset)
-    if frame.titleText then
-        frame.titleText:SetFont(ns.FONT_HEADERS, math.max(9, (db.raresFontSize or 9) + 1), GetFontFlags())
+    data.zone = layout.zone
+    data.arrow:SetFont(ns.FONT_ROWS, math.max(8, fontSize), fontFlags)
+    data.name:SetFont(ns.FONT_HEADERS, math.max(9, fontSize + 1), fontFlags)
+    data.count:SetFont(ns.FONT_ROWS, math.max(8, fontSize), fontFlags)
+    data.name:SetText(data.zone.label)
+    StyleZoneSection(data)
+    if newZone then data.barFill:SetWidth(1) end
+    if layout.header then
+        data.header:ClearAllPoints()
+        data.header:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -layout.top)
+        data.header:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -layout.top)
+        data.arrow:SetText(layout.open and "|cff889095-|r" or "|cff889095+|r")
+        if not layout.open then data.count:SetText("") end
+    end
+    data.header:SetShown(layout.header)
+
+    local barTop = layout.bodyTop - BAR_H
+    data.barBg:ClearAllPoints()
+    data.barBg:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -barTop)
+    data.barBg:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -barTop)
+    data.barBg:Show()
+
+    if not layout.open then
+        ResetZoneRows(data)
+        data.body:Hide()
+        return
     end
 
-    for _, zone in ipairs(frame.visibleZones or {}) do
-        local data = frame.zoneData and frame.zoneData[zone.key]
-        if data then
-            local isCollapsed = (not singleZone) and collapsed[zone.key]
-            if singleZone then
-                data.header:Hide()
-            else
-                data.arrow:SetFont(ns.FONT_ROWS, math.max(8, db.raresFontSize or 9), GetFontFlags())
-                data.name:SetFont(ns.FONT_HEADERS, math.max(9, (db.raresFontSize or 9) + 1), GetFontFlags())
-                data.count:SetFont(ns.FONT_ROWS, math.max(8, db.raresFontSize or 9), GetFontFlags())
-                data.header:ClearAllPoints()
-                data.header:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -yOff)
-                data.header:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -yOff)
-                data.arrow:SetText(isCollapsed and "|cff889095+|r" or "|cff889095-|r")
-                if isCollapsed then data.count:SetText("") end
-                data.header:Show()
-                yOff = yOff + ZONE_HDR_H
-            end
+    PopulateZoneRows(data)
+    local body = data.body
+    body:ClearAllPoints()
+    body:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -layout.bodyTop)
+    body:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -layout.bodyTop)
+    for index = 1, #body.visibleRares do
+        local hit = body.rowBtns[index]
+        local col = (index - 1) % cols
+        local row = math.floor((index - 1) / cols)
+        hit:ClearAllPoints()
+        hit:SetPoint("TOPLEFT", body, "TOPLEFT", ROW_PAD + col * colW, -(row * rowHeight) - 5)
+        hit:SetWidth(colW - 5)
+        hit:SetHeight(rowHeight)
+        local label = body.nameLbls[index]
+        label:SetFont(ns.FONT_ROWS, fontSize, fontFlags)
+        label:SetHeight(rowHeight)
+    end
+    body:SetHeight(math.max(layout.bodyHeight, 1))
+    body:Show()
+    RefreshZoneSection(data)
+end
 
-            data.barBg:Show()
-            data.barBg:ClearAllPoints()
-            data.barBg:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -yOff)
-            data.barBg:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -yOff)
-            yOff = yOff + BAR_H
+RenderRaresViewport = function(frame)
+    if frame._layoutInProgress or frame._renderInProgress or not frame._scroll:IsShown() then return end
+    local scroll = frame._scroll
+    local height = scroll:GetHeight()
+    if height <= 0 then return end
 
-            data.body:ClearAllPoints()
-            data.body:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -yOff)
-            data.body:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -yOff)
-            local visibleCount = #(data.body.visibleRares or {})
-            data.bodyHeight = visibleCount > 0 and (math.ceil(visibleCount / cols) * rowHeight + 10) or 0
-            for index = 1, visibleCount do
-                local hit = data.body.rowBtns[index]
-                local col = (index - 1) % cols
-                local row = math.floor((index - 1) / cols)
-                hit:ClearAllPoints()
-                hit:SetPoint("TOPLEFT", data.body, "TOPLEFT", ROW_PAD + col * colW, -(row * rowHeight) - 5)
-                hit:SetWidth(colW - 5)
-                hit:SetHeight(rowHeight)
-                local label = data.body.nameLbls and data.body.nameLbls[index]
-                if label then
-                    label:SetFont(ns.FONT_ROWS, db.raresFontSize or 9, GetFontFlags())
-                    label:SetHeight(rowHeight)
-                end
-            end
-            if isCollapsed then
-                data.body:Hide()
-            else
-                data.body:SetHeight(math.max(data.bodyHeight or 0, 1))
-                data.body:Show()
-                yOff = yOff + (data.bodyHeight or 0)
-            end
-            yOff = yOff + 4
+    frame._renderInProgress = true
+    local top = scroll:GetVerticalScroll()
+    local bottom = top + height
+    for key, data in pairs(frame.zoneData) do
+        local layout = frame.zoneLayoutsByKey[key]
+        if not layout or layout.zone ~= data.zone or layout.bottom <= top or layout.top >= bottom then
+            ReleaseZoneSection(frame, key, data)
         end
     end
+    for _, layout in ipairs(frame.zoneLayouts) do
+        if layout.top >= bottom then break end
+        if layout.bottom > top then
+            local key = layout.zone.key
+            local data = frame.zoneData[key]
+            if not data then
+                data = table.remove(frame.zonePool) or CreateZoneSection(frame)
+                frame.zoneData[key] = data
+                LayoutZoneSection(frame, data, layout, true)
+            elseif data.layoutVersion ~= frame.zoneLayoutVersion then
+                LayoutZoneSection(frame, data, layout, false)
+            end
+            data.layoutVersion = frame.zoneLayoutVersion
+        end
+    end
+    frame._renderInProgress = nil
+end
+
+LayoutRaresFrame = function(frame)
+    if not frame or not frame._content then return end
+    MR._raresWindowLayoutCount = (MR._raresWindowLayoutCount or 0) + 1
+    if MR.NoteRefreshSource then MR:NoteRefreshSource("Rares:Layout", true) end
+
+    frame._layoutInProgress = true
+    frame.zoneLayoutVersion = (frame.zoneLayoutVersion or 0) + 1
+    local db = MR.db and MR.db.profile or {}
+    local width = db.raresWidth or DEFAULT_W
+    local cols = width >= 220 and COLS or 1
+    local rowHeight = GetRowH()
+    local yOff = 2
+    local showHeaders = #frame.visibleZones ~= 1
+    local layouts, byKey = frame.zoneLayouts, frame.zoneLayoutsByKey
+    wipe(byKey)
+
+    frame:SetWidth(width)
+    frame._content:SetWidth(width - 8)
+    frame.titleText:SetFont(ns.FONT_HEADERS, math.max(9, (db.raresFontSize or 9) + 1), GetFontFlags())
+
+    for index, zone in ipairs(frame.visibleZones) do
+        local layout = layouts[index] or {}
+        layout.zone = zone
+        layout.top = yOff
+        layout.header = showHeaders
+        layout.open = not (showHeaders and collapsed[zone.key])
+        layout.visibleCount = layout.open and CountVisibleRares(db, zone) or 0
+        layout.bodyTop = yOff + (showHeaders and ZONE_HDR_H or 0) + BAR_H
+        layout.bodyHeight = layout.visibleCount > 0 and (math.ceil(layout.visibleCount / cols) * rowHeight + 10) or 0
+        yOff = layout.bodyTop + layout.bodyHeight + 4
+        layout.bottom = yOff
+        layouts[index], byKey[zone.key] = layout, layout
+    end
+    for index = #layouts, #frame.visibleZones + 1, -1 do layouts[index] = nil end
 
     frame._content:SetHeight(math.max(yOff, 1))
     if not db.raresMinimized then
@@ -1544,6 +1601,8 @@ LayoutRaresFrame = function(frame)
         frame:SetHeight(math.min(db.raresHeight or DEFAULT_H, naturalH))
     end
     if frame.UpdateScrollBar then frame.UpdateScrollBar() end
+    frame._layoutInProgress = nil
+    RenderRaresViewport(frame)
 end
 
 function MR:ToggleRaresConfig()

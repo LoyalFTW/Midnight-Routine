@@ -588,7 +588,7 @@ IsMainTextOnlyMode = function()
         return false
     end
 
-    if MR.db.profile.transparentMode then
+    if MR.db.profile.transparentMode or ns.BACKGROUND_MEDIA == ns.MEDIA_NONE_TOKEN then
         return true
     end
 
@@ -600,7 +600,7 @@ GetTextOnlyHeaderAlpha = function()
         return 0
     end
 
-    if not IsMainTextOnlyMode() then
+    if ns.BACKGROUND_MEDIA == ns.MEDIA_NONE_TOKEN or not IsMainTextOnlyMode() then
         return 0
     end
 

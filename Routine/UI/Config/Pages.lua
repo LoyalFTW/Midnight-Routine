@@ -67,6 +67,47 @@ local function RegisterThemeChoice(button, label, isActive)
     end)
 end
 
+function MR:SetCharacterWindowLayout(enabled)
+    if self:IsCharacterWindowLayoutEnabled() == enabled then return end
+    self.db.profile.characterWindowLayout = enabled
+    self._orderedModulesCache = nil
+    self._orderedAllModulesCache = nil
+    if ns.MigrateCompletionSoundsScope then
+        ns.MigrateCompletionSoundsScope(not enabled)
+    end
+    if self.ApplySharedMediaSettings then
+        self:ApplySharedMediaSettings()
+    end
+    self:RefreshUI()
+    if self.frame then
+        ApplyMainFrameLayout(self.frame)
+    end
+    if self.raresFrame then
+        self.raresFrame:ClearAllPoints()
+        RestoreFramePos(self.raresFrame, "raresPos", 580, 0)
+    end
+    if self.renownFrame then
+        self.renownFrame:ClearAllPoints()
+        RestoreFramePos(self.renownFrame, "renownPos", 300, 0)
+    end
+    if self.skillsFrame then
+        self.skillsFrame:RefreshSavedLayout()
+    end
+    if self.gatheringLocationsFrame then
+        self.gatheringLocationsFrame:ClearAllPoints()
+        RestoreFramePos(self.gatheringLocationsFrame, "gatheringLocPos", 860, 0)
+    end
+    if self.raresFrame and self.raresFrame.IsShown and self.raresFrame:IsShown() and self.RebuildRaresFrame then
+        self:RebuildRaresFrame()
+    end
+    if self.RebuildRenownFrame then
+        self:RebuildRenownFrame()
+    end
+    if self.RebuildGatheringLocationsFrame then
+        self:RebuildGatheringLocationsFrame()
+    end
+end
+
 function MR:PopulateConfigFrame(f)
     local activePage = f.RefreshConfigNavigation()
     local pageChanged = f.activePage ~= activePage
@@ -190,6 +231,12 @@ function MR:PopulateConfigFrame(f)
             { label = defaultLabel, value = ns.MEDIA_DEFAULT_TOKEN },
         }
         local seen = { [defaultLabel] = true }
+        if kind == "background" then
+            choices[#choices + 1] = { label = L["Config_BackgroundSolid"], value = ns.MEDIA_SOLID_TOKEN }
+            choices[#choices + 1] = { label = NONE or ns.MEDIA_NONE_TOKEN, value = ns.MEDIA_NONE_TOKEN }
+            seen[ns.MEDIA_SOLID_TOKEN] = true
+            seen[ns.MEDIA_NONE_TOKEN] = true
+        end
         if ns.GetSharedMediaList then
             for _, name in ipairs(ns.GetSharedMediaList(kind)) do
                 if type(name) == "string" and name ~= "" and not seen[name] then
@@ -209,7 +256,9 @@ function MR:PopulateConfigFrame(f)
             end,
             function(value)
                 local path
-                if value and value ~= ns.MEDIA_DEFAULT_TOKEN and sharedMedia then
+                if kind == "background" and (value == ns.MEDIA_NONE_TOKEN or value == ns.MEDIA_SOLID_TOKEN) then
+                    path = ""
+                elseif value and value ~= ns.MEDIA_DEFAULT_TOKEN and sharedMedia then
                     local mediaType = kind == "font" and sharedMedia.MediaType.FONT or sharedMedia.MediaType.BACKGROUND
                     path = sharedMedia:Fetch(mediaType, value, true)
                 end
@@ -224,45 +273,6 @@ function MR:PopulateConfigFrame(f)
                 return ns.MEDIA_DEFAULT_TOKEN
             end)
     end
-    local function SetLayoutMode(enabled)
-        MR.db.profile.characterWindowLayout = enabled
-        if ns.MigrateCompletionSoundsScope then
-            ns.MigrateCompletionSoundsScope(not enabled)
-        end
-        if MR.ApplySharedMediaSettings then
-            MR:ApplySharedMediaSettings()
-        end
-        MR:RefreshUI()
-        if MR.frame then
-            ApplyMainFrameLayout(MR.frame)
-        end
-        if MR.raresFrame then
-            MR.raresFrame:ClearAllPoints()
-            RestoreFramePos(MR.raresFrame, "raresPos", 580, 0)
-        end
-        if MR.renownFrame then
-            MR.renownFrame:ClearAllPoints()
-            RestoreFramePos(MR.renownFrame, "renownPos", 300, 0)
-        end
-        if MR.skillsFrame then
-            MR.skillsFrame:RefreshSavedLayout()
-        end
-        if MR.gatheringLocationsFrame then
-            MR.gatheringLocationsFrame:ClearAllPoints()
-            RestoreFramePos(MR.gatheringLocationsFrame, "gatheringLocPos", 860, 0)
-        end
-        if MR.raresFrame and MR.raresFrame.IsShown and MR.raresFrame:IsShown() and MR.RebuildRaresFrame then
-            MR:RebuildRaresFrame()
-        end
-        if MR.RebuildRenownFrame then
-            MR:RebuildRenownFrame()
-        end
-        if MR.RebuildGatheringLocationsFrame then
-            MR:RebuildGatheringLocationsFrame()
-        end
-        MR:PopulateConfigFrame(f)
-    end
-
     if activePage == "windows" then
         SectionLabel(L["Config_TrackerWindows"])
         Checkbox(L["Config_ShowMainFrame"],
@@ -536,7 +546,10 @@ function MR:PopulateConfigFrame(f)
             lbl:SetText(label)
             ApplyThemeChoiceStyle(btn, lbl, active)
 
-            btn:SetScript("OnClick", function() SetLayoutMode(enabled) end)
+            btn:SetScript("OnClick", function()
+                MR:SetCharacterWindowLayout(enabled)
+                MR:PopulateConfigFrame(f)
+            end)
             btn:SetScript("OnEnter", function()
                 if MR.db.profile.characterWindowLayout ~= enabled then
                     ApplyThemeChoiceHover(btn, lbl)
@@ -602,16 +615,6 @@ function MR:PopulateConfigFrame(f)
                 else
                     MR:PopulateConfigFrame(f)
                 end
-            end,
-            0.24, 0.82, 0.70, 8, nil, cfgFs)
-
-        Gap(6)
-        yOff = OptionsSlider(body, yOff, TrackSearch(L["BACKGROUND"]), 0, 1, 0.05,
-            function() return MR.db.profile.frameAlpha or 1.0 end,
-            function(v)
-                MR.db.profile.frameAlpha = v
-                if MR.ApplyTheme then MR.ApplyTheme() end
-                MR:RefreshUI()
             end,
             0.24, 0.82, 0.70, 8, nil, cfgFs)
 
@@ -845,18 +848,53 @@ function MR:PopulateConfigFrame(f)
             yOff = yOff - colorButtonH - 10
         end
 
+        local solidBackground = MR:GetMediaSetting("backgroundMedia") == ns.MEDIA_SOLID_TOKEN
         MediaSelector(L["Config_BackgroundTexture"] or "Background texture", "background",
-            function() return MR.GetMediaSetting and MR:GetMediaSetting("backgroundMedia") or MR.db.profile.backgroundMedia end,
+            function() return MR:GetMediaSetting("backgroundMedia") end,
             function(value, path)
-                if MR.SetMediaSetting then
-                    MR:SetMediaSetting("backgroundMedia", value, true)
-                    MR:SetMediaSetting("backgroundMediaPath", path, true)
-                else
-                    MR.db.profile.backgroundMedia = value
-                    MR.db.profile.backgroundMediaPath = path
-                end
+                MR:SetMediaSetting("backgroundMedia", value, true)
+                MR:SetMediaSetting("backgroundMediaPath", path, true)
                 MR:ApplySharedMediaSettings()
+                if solidBackground ~= (value == ns.MEDIA_SOLID_TOKEN) then
+                    MR:RequestConfigRepopulate(f, 0.02)
+                end
             end)
+
+        if solidBackground then
+            local label = L["Config_BackgroundColor"]
+            local rowHeight = math.max(20, cfgFs + 5)
+            local r, g, b = hex(ns.GetSolidBackgroundColor())
+            local settings, originalColor
+            local swatch = OptionsColorSwatch(body, r, g, b, function(red, green, blue)
+                settings.backgroundColor = string.format("#%02x%02x%02x",
+                    math.floor(red * 255 + 0.5), math.floor(green * 255 + 0.5), math.floor(blue * 255 + 0.5))
+                ns.RefreshSolidBackgroundColor()
+            end, nil, label, function()
+                settings = MR:GetActiveMediaSettings()
+                originalColor = settings.backgroundColor
+            end, function()
+                settings.backgroundColor = originalColor
+                ns.RefreshSolidBackgroundColor()
+            end)
+            swatch:SetSize(20, 20)
+            swatch:SetPoint("TOPLEFT", body, "TOPLEFT", 8, yOff - (rowHeight - 20) / 2)
+
+            local caption = ns.AcquireFontString(body, "backgroundColorCaption", "OVERLAY")
+            caption:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
+            caption:SetPoint("LEFT", swatch, "RIGHT", 6, 0)
+            caption:SetText(label)
+            caption:SetTextColor(0.92, 0.94, 0.96)
+            yOff = yOff - rowHeight - 5
+        end
+
+        yOff = OptionsSlider(body, yOff, TrackSearch(L["Config_BackgroundOpacity"]), 0, 1, 0.05,
+            function() return MR.db.profile.frameAlpha or 1.0 end,
+            function(v)
+                MR.db.profile.frameAlpha = v
+                if MR.ApplyTheme then MR.ApplyTheme() end
+                MR:RefreshUI()
+            end,
+            0.24, 0.82, 0.70, 8, nil, cfgFs)
 
         Gap(8)
         SectionLabel(L["Config_AppearanceFonts"])
