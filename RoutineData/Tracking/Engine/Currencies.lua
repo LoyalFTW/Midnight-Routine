@@ -57,6 +57,18 @@ function tracking.API:GetCurrencyWarbandKind(currencyID)
     return nil, info
 end
 
+function tracking.API:GetCurrencyCapProgress(info)
+    if not info then return nil, nil end
+    if info.maxQuantity and info.maxQuantity > 0 then
+        local amount = info.useTotalEarnedForMaxQty and info.totalEarned or info.quantity
+        return amount or 0, info.maxQuantity
+    end
+    if info.maxWeeklyQuantity and info.maxWeeklyQuantity > 0 then
+        return info.quantityEarnedThisWeek or 0, info.maxWeeklyQuantity
+    end
+    return nil, nil
+end
+
 function tracking.API:CreateCurrencyBrowserQuery(MR, context)
 local GetHeaderKey = context.getHeaderKey
 local GetCollapsedHeaders = context.getCollapsedHeaders
@@ -84,6 +96,7 @@ local function AddCurrencyListEntry(entries, info, headerKey, forceOpen)
     end
 
     local currencyInfo = C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(currencyID) or nil
+    local capProgress, cap = tracking.API:GetCurrencyCapProgress(currencyInfo)
     entries[#entries + 1] = {
         currencyID = currencyID,
         name = (currencyInfo and currencyInfo.name) or info.name or ("Currency " .. tostring(currencyID)),
@@ -91,6 +104,8 @@ local function AddCurrencyListEntry(entries, info, headerKey, forceOpen)
         maxQuantity = currencyInfo and currencyInfo.maxQuantity or 0,
         weekly = currencyInfo and currencyInfo.quantityEarnedThisWeek or 0,
         weeklyMax = currencyInfo and currencyInfo.maxWeeklyQuantity or 0,
+        cap = cap,
+        capProgress = capProgress,
         icon = currencyInfo and currencyInfo.iconFileID,
         headerKey = headerKey,
     }

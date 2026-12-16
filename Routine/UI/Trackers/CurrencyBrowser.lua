@@ -68,14 +68,6 @@ local function GetBrowserTitle()
     return title
 end
 
-local function FormatQuantity(value)
-    value = tonumber(value) or 0
-    if BreakUpLargeNumbers then
-        return BreakUpLargeNumbers(value)
-    end
-    return tostring(value)
-end
-
 local function GetCurrencyWarbandMarkerInfo(currencyID)
     return MR:GetCurrencyWarbandMarkerInfo(currencyID)
 end
@@ -381,13 +373,13 @@ local function ApplyRow(row, entry, y)
     row.name:SetText(CleanText(entry.name))
     row.name:SetTextColor(0.92, 0.94, 0.98)
 
-    local countText = FormatQuantity(entry.quantity)
-    if entry.maxQuantity and entry.maxQuantity > 0 then
-        countText = countText .. " / " .. FormatQuantity(entry.maxQuantity)
-    elseif entry.weeklyMax and entry.weeklyMax > 0 then
-        countText = FormatQuantity(entry.weekly) .. " / " .. FormatQuantity(entry.weeklyMax)
+    local cap, capProgress = entry.cap, entry.capProgress
+    if not cap and entry.maxQuantity and entry.maxQuantity > 0 then
+        cap = entry.maxQuantity
+    elseif not cap then
+        cap, capProgress = entry.weeklyMax, entry.weekly
     end
-    row.count:SetText(countText)
+    row.count:SetText(MR:FormatCurrencyCount(entry.quantity, cap, capProgress))
     row.count:SetTextColor(0.84, 0.76, 0.46)
     return ROW_HEIGHT
 end

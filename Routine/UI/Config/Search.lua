@@ -55,6 +55,7 @@ local function BuildIndex()
     Group("tracking", "Config_SectionCompletion")
     Add("Config_HideWhenCompleted", "completed tasks")
     Add("Config_HideCurrenciesWhenCompleted", "currency")
+    Add("Config_ShowCurrencyCaps", "currency amount cap limit count")
     if not MR.isForever then
         Add("Config_HideActivitiesWhenWeeklyCompleted", "completed weekly tasks")
         Add("Config_HideWeekliesAfterFirstReward", "warband alts claimed reward weekly")

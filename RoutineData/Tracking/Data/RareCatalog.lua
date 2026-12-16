@@ -40,9 +40,12 @@ function tracking.API:AppendRareCatalog(MR, L, zones)
                     local zone = byMap[mapID]
                     if not zone then
                         local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(mapID)
+                        local mapLabel = info and info.name or L["Unknown"]
                         zone = {
                             key = "rare_map_" .. mapID,
-                            label = catalog.label .. " - " .. (info and info.name or L["Unknown"]),
+                            label = catalog.label .. " - " .. mapLabel,
+                            catalogLabel = catalog.label,
+                            mapLabel = mapLabel,
                             mapIDs = { mapID },
                             color = catalog.color,
                             defaultCollapsed = catalog.label ~= "Midnight",

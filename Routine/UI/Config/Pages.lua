@@ -453,6 +453,15 @@ function MR:PopulateConfigFrame(f)
                     MR:RefreshUI()
                 end
             end)
+        Checkbox(L["Config_ShowCurrencyCaps"],
+            function() return MR.db.profile.showCurrencyCaps ~= false end,
+            function(v)
+                MR.db.profile.showCurrencyCaps = v and true or false
+                MR:RequestConfigRefresh()
+                if MR.currencyBrowserFrame and MR.currencyBrowserFrame:IsShown() then
+                    MR:RefreshCurrencyBrowserFrame(true)
+                end
+            end)
         if not MR.isForever then
             Checkbox(L["Config_HideWeekliesAfterFirstReward"],
                 function() return MR.db.profile.hideWeekliesAfterFirstReward end,

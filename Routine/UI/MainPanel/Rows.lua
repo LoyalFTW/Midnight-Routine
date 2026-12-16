@@ -1191,12 +1191,13 @@ local function GetMainFrameProgressModule(modKey)
     return progress and progress[modKey] or nil
 end
 
-local function GetMainFrameRowCount(row)
+local function GetMainFrameRowCount(row, done)
     if row.weeklyReward and MR:GetWarbandWeeklyProgress(row) then
         return L["Weekly_CompletedByWarband"], { 0.4, 0.85, 0.4 }
     end
 
     if MR.IsMainAltViewActive and MR:IsMainAltViewActive() then
+        if row.getAltCountText then return row.getAltCountText(done), row.countColor end
         return nil, nil
     end
 
@@ -1408,7 +1409,7 @@ UpdateMainRowWidget = function(self, section, mod, row, done, yOff, colW)
             rowFrame._headerActionText:SetShown(row.headerActionStyle ~= "collapse")
         end
 
-        local headerCountText, headerCountColor = GetMainFrameRowCount(row)
+        local headerCountText, headerCountColor = GetMainFrameRowCount(row, done)
         if headerCountText and headerCountText ~= "" then
             SetFontIfChanged(rowFrame._headerCount, FONT_ROWS, math.max(8, GetFontSize() - 2), GetFontFlags())
             if headerActionButton then
@@ -1473,6 +1474,10 @@ UpdateMainRowWidget = function(self, section, mod, row, done, yOff, colW)
         rowFrame._statusCheck:Hide()
     end
     local hideStatusBoxes = MR.db.profile.hideStatusBoxes == true
+    local indent = row.indent or 0
+    if indent > 0 then
+        SetOneAnchor(rowFrame._statusBtn, "LEFT", rowFrame, "LEFT", PADDING + 2 + indent, 0)
+    end
     if row.hideStatus or hideStatusBoxes then
         rowFrame._statusBtn:Hide()
     else
@@ -1482,7 +1487,7 @@ UpdateMainRowWidget = function(self, section, mod, row, done, yOff, colW)
 
     local contentAnchor = hideStatusBoxes and rowFrame or rowFrame._statusBtn
     local contentPoint = hideStatusBoxes and "LEFT" or "RIGHT"
-    local contentOffset = hideStatusBoxes and (PADDING + 2) or 8
+    local contentOffset = hideStatusBoxes and (PADDING + 2 + indent) or 8
 
     local isCurrencyModule = mod and (mod.key == "currencies" or mod.key == "pvp_currencies")
     local countIconInfo = (showIcons and isCurrencyModule and row.currencyId) and GetRowIconInfo(mod, row) or nil
@@ -1568,7 +1573,7 @@ UpdateMainRowWidget = function(self, section, mod, row, done, yOff, colW)
     end
     SetWidthIfChanged(rowFrame._count, 0)
 
-    local countText, countTextColor = GetMainFrameRowCount(row)
+    local countText, countTextColor = GetMainFrameRowCount(row, done)
     if professionCountEntry then
         local current = tonumber(done) or 0
         local required = tonumber(row.max) or 1
@@ -1576,6 +1581,11 @@ UpdateMainRowWidget = function(self, section, mod, row, done, yOff, colW)
         countTextColor = { countColor(current, required) }
     elseif isProfessionRow then
         countText, countTextColor = nil, nil
+    elseif row.currencyId and not isCurrencyRow and not countText then
+        local progress = GetMainFrameProgressModule(mod.key)
+        local cap = progress and progress[row.key .. "_displayCap"]
+        local capProgress = progress and progress[row.key .. "_capProgress"]
+        countText = MR:FormatCurrencyCount(done, cap, capProgress or 0)
     end
     if countText then
         rowFrame._count:SetText(countText)
@@ -1609,11 +1619,12 @@ UpdateMainRowWidget = function(self, section, mod, row, done, yOff, colW)
     elseif isCurrencyRow then
         local mdb = GetMainFrameProgressModule(mod.key)
         local wallet = (mdb and mdb[row.key .. "_wallet"]) or done
-        local walletText = not row.hideWallet and EnsureMainRowText(rowFrame, "_wallet") or rowFrame._wallet
-        rowFrame._count:SetText(string.format("%d/%d", done, row.max))
+        local showWallet = not row.hideWallet and MR.db.profile.showCurrencyCaps ~= false
+        local walletText = showWallet and EnsureMainRowText(rowFrame, "_wallet") or rowFrame._wallet
+        rowFrame._count:SetText(MR:FormatCurrencyCount(wallet, row.max, done))
         rowFrame._count:SetTextColor(countColor(done, row.max))
-        if walletText then walletText:SetShown(not row.hideWallet) end
-        if row.hideWallet then
+        if walletText then walletText:SetShown(showWallet) end
+        if not showWallet then
             local leftAnchor = hasRowIcon and rowFrame._rowIcon or contentAnchor
             SetTwoAnchors(rowFrame._labelClip,
                 "LEFT", leftAnchor, hasRowIcon and "RIGHT" or contentPoint, hasRowIcon and 8 or contentOffset, 0,

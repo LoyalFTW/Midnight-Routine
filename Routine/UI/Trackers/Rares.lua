@@ -237,6 +237,18 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and
     end)
 end
 
+local function GetZoneDisplayName(zone, inCatalog)
+    if zone.key == "rare_map_2585" then
+        return L["Rares_ZoneBrokenThrone"]
+    elseif zone.key == "rare_map_2594" then
+        return L["Rares_ZoneDaggerspinePoint"]
+    end
+    if inCatalog and zone.key:match("^rare_map_%d+$") then
+        return zone.mapLabel or zone.label:match("^.- %- (.+)$") or zone.label
+    end
+    return (zone.label:gsub("^Midnight %- ", ""))
+end
+
 local function GetZoneColor(zone)
     local db = MR.db and MR.db.profile or {}
     if db.raresColors and db.raresColors[zone.key] then
@@ -725,7 +737,7 @@ local function ApplyRaresZones(f)
     f.zonesKey = GetVisibleZonesKey(visible)
     if f.titleText then
         if singleZone then
-            f.titleText:SetText("Rares  -  " .. visible[1].label)
+            f.titleText:SetText("Rares  -  " .. GetZoneDisplayName(visible[1]))
         else
             f.titleText:SetText("Rares  -  Midnight")
         end
@@ -1324,6 +1336,7 @@ PopulateRaresConfig = function(f)
 
         local width = contentW - 16
         local rowHeight = math.max(24, cfgFs + 10)
+        local toggleLeft, toggleRight, nameLeft = 25, 24, 18
         local screenHeight = UIParent:GetHeight() * UIParent:GetEffectiveScale() / f:GetEffectiveScale()
         local viewHeight = math.max(rowHeight, math.min(400, screenHeight + yOff - 24))
         local scroll, content, updateScrollBar = ns.CreateScrollArea(body,
@@ -1333,58 +1346,59 @@ PopulateRaresConfig = function(f)
         scroll:SetHeight(viewHeight)
         f.zoneScroll = scroll
         f.expandedZones = f.expandedZones or {}
-        local expanded = f.expandedZones
-        local rows = {}
+        f.expandedCatalogs = f.expandedCatalogs or {}
+        local expandedZones = f.expandedZones
+        local expandedCatalogs = f.expandedCatalogs
+        local catalogs, catalogsByLabel = {}, {}
+        local LayoutZoneOptions
 
-        local function LayoutZoneOptions()
-            local offset = 0
-            for _, row in ipairs(rows) do
-                row.header:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -offset)
-                offset = offset + rowHeight
-                local isOpen = expanded[row.zone.key]
-                row.arrow:SetText(isOpen and "-" or "+")
-                if isOpen and not row.entries then
-                    row.entries = {}
-                    for index, rare in ipairs(row.zone.rares) do
-                        local key = GetRareVisibilityKey(row.zone, rare, index)
-                        local entry = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
-                        ns.ThemeCheckButton(entry)
-                        entry:SetSize(20, 20)
-                        entry:SetHitRectInsets(0, 44 - width, 0, 0)
-                        entry:SetChecked(not (db.raresHiddenEntries and db.raresHiddenEntries[key]))
-                        entry:SetScript("OnClick", function(self)
-                            db.raresHiddenEntries = db.raresHiddenEntries or {}
-                            db.raresHiddenEntries[key] = not self:GetChecked() or nil
-                            RebuildRaresFrame()
-                        end)
-                        local label = entry:CreateFontString(nil, "OVERLAY")
-                        label:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
-                        label:SetPoint("LEFT", entry, "RIGHT", 3, 0)
-                        label:SetWidth(width - 51)
-                        label:SetJustifyH("LEFT")
-                        label:SetWordWrap(false)
-                        label:SetText(MR:GetLocalizedRareName(rare[6], rare[1]))
-                        row.entries[index] = entry
-                    end
-                end
-                for _, entry in ipairs(row.entries or {}) do
-                    if isOpen then
-                        entry:SetPoint("TOPLEFT", content, "TOPLEFT", 24, -offset - (rowHeight - 20) / 2)
-                        entry:Show()
-                        offset = offset + rowHeight
-                    else
-                        entry:Hide()
-                    end
+        local function LayoutZoneRow(row, offset)
+            row.header:SetPoint("TOPLEFT", content, "TOPLEFT", row.indent, -offset)
+            row.header:Show()
+            offset = offset + row.height
+            local isOpen = expandedZones[row.zone.key]
+            row.arrow:SetText(isOpen and "-" or "+")
+            if isOpen and not row.entries then
+                row.entries = {}
+                for index, rare in ipairs(row.zone.rares) do
+                    local key = GetRareVisibilityKey(row.zone, rare, index)
+                    local entry = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+                    ns.ThemeCheckButton(entry)
+                    entry:SetSize(20, 20)
+                    entry:SetHitRectInsets(0, row.indent + 44 - width, 0, 0)
+                    entry:SetChecked(not (db.raresHiddenEntries and db.raresHiddenEntries[key]))
+                    entry:SetScript("OnClick", function(self)
+                        db.raresHiddenEntries = db.raresHiddenEntries or {}
+                        db.raresHiddenEntries[key] = not self:GetChecked() or nil
+                        RebuildRaresFrame()
+                    end)
+                    local label = entry:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                    label:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
+                    label:SetPoint("LEFT", entry, "RIGHT", 3, 0)
+                    label:SetWidth(width - row.indent - 51)
+                    label:SetJustifyH("LEFT")
+                    label:SetWordWrap(false)
+                    label:SetText(MR:GetLocalizedRareName(rare[6], rare[1]))
+                    row.entries[index] = entry
                 end
             end
-            content:SetHeight(math.max(offset, 1))
-            updateScrollBar()
+            for _, entry in ipairs(row.entries or {}) do
+                if isOpen then
+                    entry:SetPoint("TOPLEFT", content, "TOPLEFT", row.indent + 24, -offset - (rowHeight - 20) / 2)
+                    entry:Show()
+                    offset = offset + rowHeight
+                else
+                    entry:Hide()
+                end
+            end
+            return offset
         end
 
-        for _, zone in ipairs(ZONES) do
+        local function CreateZoneRow(zone, indent)
+            local zoneName = GetZoneDisplayName(zone, indent > 0)
             local cr, cg, cb = GetZoneColor(zone)
             local rowFr = CreateFrame("Frame", nil, content)
-            rowFr:SetSize(width, rowHeight)
+            rowFr:SetSize(width - indent, rowHeight)
             local background = rowFr:CreateTexture(nil, "BACKGROUND")
             background:SetAllPoints()
             background:SetColorTexture(1, 1, 1, 0.045)
@@ -1397,26 +1411,27 @@ PopulateRaresConfig = function(f)
             enableBtn:SetChecked(zoneEnabled)
 
             local toggle = CreateFrame("Button", nil, rowFr)
-            toggle:SetPoint("TOPLEFT", rowFr, "TOPLEFT", 25, 0)
-            toggle:SetPoint("BOTTOMRIGHT", rowFr, "BOTTOMRIGHT", -24, 0)
+            toggle:SetPoint("TOPLEFT", rowFr, "TOPLEFT", toggleLeft, 0)
+            toggle:SetPoint("BOTTOMRIGHT", rowFr, "BOTTOMRIGHT", -toggleRight, 0)
             local highlight = toggle:CreateTexture(nil, "HIGHLIGHT")
             highlight:SetAllPoints()
             highlight:SetColorTexture(1, 1, 1, 0.08)
 
-            local arrow = toggle:CreateFontString(nil, "OVERLAY")
+            local arrow = toggle:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             arrow:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
-            arrow:SetPoint("LEFT", 2, 0)
-            arrow:SetWidth(12)
+            arrow:SetPoint("LEFT", toggle, "LEFT", 2, 0)
 
-            local nameLbl = toggle:CreateFontString(nil, "OVERLAY")
+            local nameLbl = toggle:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             nameLbl:SetFont(ns.FONT_ROWS, cfgFs, GetFontFlags())
-            nameLbl:SetPoint("LEFT", arrow, "RIGHT", 4, 0)
-            nameLbl:SetPoint("RIGHT", toggle, "RIGHT", -2, 0)
-            nameLbl:SetText(zone.label)
+            nameLbl:SetPoint("LEFT", toggle, "LEFT", nameLeft, 0)
+            nameLbl:SetWidth(width - indent - toggleLeft - toggleRight - nameLeft - 2)
+            nameLbl:SetText(zoneName)
             nameLbl:SetTextColor(cr, cg, cb)
             nameLbl:SetJustifyH("LEFT")
-            nameLbl:SetWordWrap(false)
+            nameLbl:SetWordWrap(true)
             nameLbl:SetAlpha(zoneEnabled and 1 or 0.5)
+            local zoneHeight = math.max(rowHeight, math.ceil(nameLbl:GetStringHeight()) + 8)
+            rowFr:SetHeight(zoneHeight)
 
             enableBtn:SetScript("OnClick", function(self)
                 db.raresHiddenZones = db.raresHiddenZones or {}
@@ -1438,14 +1453,91 @@ PopulateRaresConfig = function(f)
                     RebuildRaresFrame()
                     return dr, dg, db2
                 end,
-                zone.label .. L["Color_Reset_Hint"])
+                zoneName .. L["Color_Reset_Hint"])
             swatch:SetPoint("RIGHT", rowFr, "RIGHT", -2, 0)
 
-            rows[#rows + 1] = { zone = zone, header = rowFr, arrow = arrow }
             toggle:SetScript("OnClick", function()
-                expanded[zone.key] = not expanded[zone.key] or nil
+                expandedZones[zone.key] = not expandedZones[zone.key] or nil
                 LayoutZoneOptions()
             end)
+            return { zone = zone, header = rowFr, arrow = arrow, height = zoneHeight, indent = indent }
+        end
+
+        LayoutZoneOptions = function()
+            local offset = 0
+            for _, catalog in ipairs(catalogs) do
+                local isOpen = not catalog.header or expandedCatalogs[catalog.label]
+                if catalog.header then
+                    catalog.header:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -offset)
+                    catalog.arrow:SetText(isOpen and "-" or "+")
+                    offset = offset + catalog.height
+                end
+                if isOpen then
+                    for i, zone in ipairs(catalog.zones) do
+                        local row = catalog.rows[i]
+                        if not row then
+                            row = CreateZoneRow(zone, catalog.header and 10 or 0)
+                            catalog.rows[i] = row
+                        end
+                        offset = LayoutZoneRow(row, offset)
+                    end
+                else
+                    for _, row in ipairs(catalog.rows) do
+                        row.header:Hide()
+                        for _, entry in ipairs(row.entries or {}) do
+                            entry:Hide()
+                        end
+                    end
+                end
+            end
+            content:SetHeight(math.max(offset, 1))
+            scroll:SetVerticalScroll(math.min(scroll:GetVerticalScroll(), math.max(0, offset - viewHeight)))
+            updateScrollBar()
+        end
+
+        for _, zone in ipairs(ZONES) do
+            local catalogLabel = false
+            if not MR.isForever then
+                local legacyLabel = zone.key:match("^rare_map_%d+$") and zone.label:match("^(.-) %- ")
+                catalogLabel = zone.catalogLabel or legacyLabel or "Midnight"
+            end
+            local catalog = catalogsByLabel[catalogLabel]
+            if not catalog then
+                catalog = { label = catalogLabel, zones = {}, rows = {} }
+                catalogsByLabel[catalogLabel] = catalog
+                catalogs[#catalogs + 1] = catalog
+                if catalogLabel then
+                    if expandedCatalogs[catalogLabel] == nil then
+                        expandedCatalogs[catalogLabel] = catalogLabel == "Midnight"
+                    end
+                    local header = CreateFrame("Button", nil, content, "BackdropTemplate")
+                    header:SetSize(width, rowHeight)
+                    header:SetBackdrop(MakeBackdrop())
+                    ns.HookBackdropFrame(header, "settingsSection")
+                    header:SetBackdropColor(0.04, 0.09, 0.12, 0.95)
+                    header:SetBackdropBorderColor(0.17, 0.30, 0.34, 0.8)
+
+                    local arrow = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                    arrow:SetFont(ns.FONT_HEADERS, cfgFs, GetFontFlags())
+                    arrow:SetPoint("LEFT", header, "LEFT", 6, 0)
+                    local caption = header:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+                    caption:SetFont(ns.FONT_HEADERS, cfgFs, GetFontFlags())
+                    caption:SetPoint("LEFT", header, "LEFT", 23, 0)
+                    caption:SetWidth(width - 29)
+                    caption:SetJustifyH("LEFT")
+                    caption:SetWordWrap(true)
+                    caption:SetText(catalogLabel == "Midnight" and L["Expansion_Midnight"] or catalogLabel)
+                    catalog.height = math.max(rowHeight, math.ceil(caption:GetStringHeight()) + 8)
+                    header:SetHeight(catalog.height)
+                    catalog.header = header
+                    catalog.arrow = arrow
+                    header:SetScript("OnClick", function()
+                        expandedCatalogs[catalogLabel] = not expandedCatalogs[catalogLabel]
+                        LayoutZoneOptions()
+                    end)
+                end
+            end
+            catalog.zones[#catalog.zones + 1] = zone
         end
 
         LayoutZoneOptions()
@@ -1481,7 +1573,7 @@ local function LayoutZoneSection(frame, data, layout, newZone)
     data.arrow:SetFont(ns.FONT_ROWS, math.max(8, fontSize), fontFlags)
     data.name:SetFont(ns.FONT_HEADERS, math.max(9, fontSize + 1), fontFlags)
     data.count:SetFont(ns.FONT_ROWS, math.max(8, fontSize), fontFlags)
-    data.name:SetText(data.zone.label)
+    data.name:SetText(GetZoneDisplayName(data.zone))
     StyleZoneSection(data)
     if newZone then data.barFill:SetWidth(1) end
     if layout.header then

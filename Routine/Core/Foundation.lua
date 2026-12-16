@@ -111,6 +111,7 @@ local DEFAULTS = {
         transparentMode = false,
         keepIconsVisibleInTextMode = true,
         hideStatusBoxes = false,
+        showCurrencyCaps = true,
         hideActivitiesWhenWeeklyCompleted = false,
         hideWeekliesAfterFirstReward = false,
         keepHeadersVisibleInTextMode = true,

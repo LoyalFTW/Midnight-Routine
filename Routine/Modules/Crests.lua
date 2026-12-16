@@ -103,6 +103,8 @@ tracking.installers["Crests"] = function(owner, context)
             progress[rowKey] = nil
             progress[rowKey .. "_wallet"] = nil
             progress[rowKey .. "_collected"] = nil
+            progress[rowKey .. "_displayCap"] = nil
+            progress[rowKey .. "_capProgress"] = nil
         end
 
         local overrides = MR.db.char.manualOverrides and MR.db.char.manualOverrides.currencies

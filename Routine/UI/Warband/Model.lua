@@ -845,7 +845,7 @@ function MR:GetWarbandWeeklyData(showHiddenOverride, detailCharKey, onlyCharKey,
                             else
                                 rowVisible = not row.isVisible or row.isVisible()
                             end
-                            local rowEnabled = rowVisible and IsAltRowEnabled(self, charData, mod, row)
+                            local rowEnabled = not row.hideInWarband and rowVisible and IsAltRowEnabled(self, charData, mod, row)
 
                             if rowVisible and rowEnabled and mod.key == "currencies" and row.key == "currency_browser_button" then
                                 if moduleEntry then

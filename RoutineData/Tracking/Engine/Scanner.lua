@@ -136,24 +136,24 @@ tracking.installers.Scanner = function(MR, context)
         local weekly  = info.quantityEarnedThisWeek or 0
         local weeklyCap = (info.maxWeeklyQuantity and info.maxWeeklyQuantity > 0)
                           and info.maxWeeklyQuantity or nil
-        local dynamicCap = nil
+        local capProgress, dynamicCap = tracking.API:GetCurrencyCapProgress(info)
         local raw = wallet
 
-        if not row.noMax and info.maxQuantity and info.maxQuantity > 0 then
-            dynamicCap = info.maxQuantity
-            if info.useTotalEarnedForMaxQty and info.totalEarned ~= nil then
-                raw = info.totalEarned
-            else
-                raw = wallet
+        if row.noMax then
+            if mod.key == "currencies" then
+                if SetProgressValue(progress, mod.key, row.key .. "_displayCap", dynamicCap or 0) then
+                    dirty = true
+                end
+                if SetProgressValue(progress, mod.key, row.key .. "_capProgress", capProgress or 0) then
+                    dirty = true
+                end
             end
-        elseif weeklyCap and not row.noMax then
-            dynamicCap = weeklyCap
-            raw = weekly
-        end
-
-        if dynamicCap and row.max ~= dynamicCap then
-            row.max = dynamicCap
-            dirty = true
+        elseif dynamicCap then
+            raw = capProgress
+            if row.max ~= dynamicCap then
+                row.max = dynamicCap
+                dirty = true
+            end
         end
 
         local walletKey = row.key .. "_wallet"

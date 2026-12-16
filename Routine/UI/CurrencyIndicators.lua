@@ -2,6 +2,18 @@ local _, ns = ...
 if ns.Inactive then return end
 local MR = ns.MR
 
+local function FormatQuantity(value)
+    value = tonumber(value) or 0
+    return BreakUpLargeNumbers and BreakUpLargeNumbers(value) or tostring(value)
+end
+
+function MR:FormatCurrencyCount(amount, cap, capProgress)
+    if self.db.profile.showCurrencyCaps ~= false and cap and cap > 0 then
+        return FormatQuantity(capProgress or amount) .. "/" .. FormatQuantity(cap)
+    end
+    return FormatQuantity(amount)
+end
+
 local function IsCurrencyWarbandTransferable(currencyID, info)
     return MR.tracker:IsCurrencyWarbandTransferable(currencyID, info)
 end

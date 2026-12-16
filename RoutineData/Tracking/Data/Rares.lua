@@ -155,5 +155,8 @@ local ZONES = {
     } or nil,
 }
 
+for _, zone in ipairs(ZONES) do
+    zone.catalogLabel = "Midnight"
+end
 return self:AppendRareCatalog(MR, L, ZONES)
 end
