@@ -262,9 +262,13 @@ function ns.CreateDropdown(parent, opts)
 
     button:SetScript("OnEnter", function(self)
         RefreshButtonStyle(self, true)
+        if opts.showClippedLabel and label:GetUnboundedStringWidth() > label:GetWidth() then
+            ns.ShowTooltip(self, { text = label:GetText() })
+        end
     end)
     button:SetScript("OnLeave", function(self)
         RefreshButtonStyle(self, false)
+        if opts.showClippedLabel then ns.HideOwnedTooltip(self) end
     end)
     ns.RegisterThemedState(button, function(self)
         RefreshButtonStyle(self, self:IsMouseOver())
@@ -340,7 +344,7 @@ function ns.CreateDropdown(parent, opts)
         if not opts.arrowOnly then
             for _, option in ipairs(options) do
                 if OptionKey(option) == selectedKey then
-                    label:SetText(OptionLabel(option))
+                    label:SetText(option.selectedLabel or OptionLabel(option))
                     break
                 end
             end
@@ -350,6 +354,7 @@ function ns.CreateDropdown(parent, opts)
     end
 
     button:SetScript("OnClick", function(self)
+        if opts.showClippedLabel then ns.HideOwnedTooltip(self) end
         local options = GetOptions()
         if #options <= 1 then return end
         EnsurePopup()

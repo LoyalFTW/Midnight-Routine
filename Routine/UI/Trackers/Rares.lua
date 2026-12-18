@@ -269,57 +269,71 @@ local function ResetZoneColor(zone)
     if db.raresColors then db.raresColors[zone.key] = nil end
 end
 
-local OUTER_PAD  = 6
-local DEFAULT_W  = 300
-local DEFAULT_H  = 360
+local OUTER_PAD  = 8
+local SCROLL_INSET = 19
+local DEFAULT_W  = 420
+local DEFAULT_H  = 232
+local DEFAULT_FONT_SIZE = 11
 local MIN_W      = 160
 local MAX_W      = 600
-local MIN_H      = 60
+local MIN_H      = 150
 local MAX_H      = 800
-local TITLE_H    = 26
-local ZONE_HDR_H = 28
+local TITLE_H    = 24
+local ZONE_PICKER_H = 20
+local PROGRESS_H = 18
+local CONTROL_H  = 20
+local CONTROL_GAP = 4
+local COMPACT_W  = 230
+local ZONE_HDR_H = 26
 local BAR_H      = 4
 local DOT_SIZE   = 8
 local COLS       = 2
-local ROW_PAD    = 5
+local COLUMN_GAP = 4
+local TEXT_COLOR = { 0.92, 0.94, 0.96 }
+local MUTED = { 0.70, 0.74, 0.80 }
+local FILTERS = {
+    { key = "all", label = L["Config_TooltipAllCharacters"] },
+    { key = "remaining", label = L["Rares_FilterRemaining"] },
+    { key = "completed", label = L["Rares_FilterCompleted"] },
+}
 
-local function GetRowH()
-    local db = MR.db and MR.db.profile or {}
-    local fs = db.raresFontSize or 9
-    return math.max(17, fs + 8)
+local function GetColumnCount(width, fontSize)
+    return width >= math.max(300, COLS * (fontSize * 11 + 21)) and COLS or 1
 end
 
-local function SetRareRowVisual(row, dot, lbl, status, ever, cr, cg, cb, alpha, hover)
-    alpha = alpha or 1
-    if row then
-        if hover then
-            row:SetBackdropColor(0.035 + cr * 0.075, 0.040 + cg * 0.075, 0.050 + cb * 0.075, 0.98 * alpha)
-            row:SetBackdropBorderColor(cr * 0.55, cg * 0.55, cb * 0.55, 0.82 * alpha)
-        else
-            row:SetBackdropColor(0, 0, 0, 0)
-            row:SetBackdropBorderColor(0, 0, 0, 0)
-        end
-    end
+local function GetRaresAccent()
+    return ns.ResolveThemeColor(0.25, 0.78, 0.68)
+end
 
-    if not (dot and lbl) then return end
-
-    if status == "today" then
+local function SetRareRowVisual(row, status, ever, alpha, hover)
+    local dot = row._dot
+    local theme = ns.GetInterfaceTheme()
+    local completedToday = status == "today"
+    local completedWeek = status == "week"
+    if completedToday then
+        row:SetBackdropColor(0.075, 0.19, 0.135, (hover and 0.98 or 0.82) * alpha)
         dot:SetBackdropColor(0.10, 0.55, 0.28, 1)
         dot:SetBackdropBorderColor(0.22, 0.95, 0.55, 1)
-        lbl:SetTextColor(0.58, 0.92, 0.66)
-    elseif status == "week" then
+    elseif completedWeek then
+        row:SetBackdropColor(0.17, 0.12, 0.065, (hover and 0.92 or 0.60) * alpha)
         dot:SetBackdropColor(0.62, 0.38, 0.08, 1)
         dot:SetBackdropBorderColor(0.95, 0.70, 0.18, 1)
-        lbl:SetTextColor(0.86, 0.68, 0.30)
-    elseif ever then
-        dot:SetBackdropColor(0.43, 0.34, 0.08, 1)
-        dot:SetBackdropBorderColor(0.82, 0.64, 0.18, 1)
-        lbl:SetTextColor(0.72, 0.64, 0.42)
     else
-        dot:SetBackdropColor(0.12, 0.13, 0.15, 1)
-        dot:SetBackdropBorderColor(0.32, 0.35, 0.40, 1)
-        lbl:SetTextColor(0.70, 0.72, 0.76)
+        local tint = theme and (hover and theme.headerColor or theme.contentTint)
+        local r, g, b = 0.12, 0.18, 0.24
+        if tint then r, g, b = unpack(tint) end
+        row:SetBackdropColor(r, g, b, (hover and 0.81 or row._stripe and 0.33 or 0.09) * alpha)
+        if ever then
+            dot:SetBackdropColor(0.43, 0.34, 0.08, 1)
+            dot:SetBackdropBorderColor(0.82, 0.64, 0.18, 1)
+        else
+            dot:SetBackdropColor(0.12, 0.13, 0.15, 1)
+            dot:SetBackdropBorderColor(0.32, 0.35, 0.40, 1)
+        end
     end
+    local r, g, b = GetRaresAccent()
+    row:SetBackdropBorderColor(r, g, b, hover and 0.50 * alpha or 0)
+    row._lbl:SetTextColor(unpack(TEXT_COLOR))
 end
 
 local raresFrame
@@ -331,6 +345,10 @@ local lastZoneKey = nil
 local lastVisibleZoneMode = nil
 local hoveredWarbandHit
 local lastWarbandShiftState = false
+local selectedZoneKey
+local activeFilter = "all"
+local searchText = ""
+local searchQuery = ""
 
 local BuildRaresFrame
 local RefreshRaresFrame
@@ -394,20 +412,25 @@ local function RefreshForeverRareZones()
     end
 end
 
+local function IsZoneEnabled(db, zone)
+    return zone and not (db.raresHiddenZones and db.raresHiddenZones[zone.key])
+end
+
 local function GetVisibleZones()
     RefreshForeverRareZones()
-    local db  = MR.db and MR.db.profile or {}
-    local key = GetCurrentZoneKey()
-    local function zoneVisible(z)
-        return not (db.raresHiddenZones and db.raresHiddenZones[z.key])
+    local db = MR.db and MR.db.profile or {}
+    if selectedZoneKey then
+        local zone = ZONE_BY_KEY[selectedZoneKey]
+        if IsZoneEnabled(db, zone) then return { zone } end
+        selectedZoneKey = nil
     end
     if not db.raresShowAllZones then
-        local zone = key and ZONE_BY_KEY[key]
-        return zone and zoneVisible(zone) and { zone } or {}
+        local zone = ZONE_BY_KEY[GetCurrentZoneKey()]
+        return IsZoneEnabled(db, zone) and { zone } or {}
     end
     local result = {}
-    for _, z in ipairs(ZONES) do
-        if zoneVisible(z) then result[#result + 1] = z end
+    for _, zone in ipairs(ZONES) do
+        if IsZoneEnabled(db, zone) then result[#result + 1] = zone end
     end
     return result
 end
@@ -417,19 +440,12 @@ local function GetRareDisplayName(rare)
 end
 
 function MR:OnLocalizedRareNamesChanged()
-    if self.isForever then
-        RefreshForeverRareZones()
-        MR:RebuildRaresFrame()
-        return
-    end
-    if not (raresFrame and raresFrame:IsShown()) then return end
-    for _, zone in ipairs(raresFrame.visibleZones or {}) do
-        local body = raresFrame.zoneData[zone.key] and raresFrame.zoneData[zone.key].body
-        if body and body:IsShown() then
-            for index, rare in ipairs(body.visibleRares or {}) do
-                local label = body.nameLbls[index]
-                if label then label:SetText(GetRareDisplayName(rare)) end
-            end
+    if self.isForever then RefreshForeverRareZones() end
+    if raresFrame and raresFrame:IsShown() then
+        if self.isForever then
+            self:RebuildRaresFrame()
+        else
+            LayoutRaresFrame(raresFrame)
         end
     end
 end
@@ -462,8 +478,7 @@ local function UpdateRareRowVisual(hit, hover)
     if not (rare and zone) then return end
     local killStat = GetRareKillState(rare)
     local achieved = IsAchievementCriteriaCompleted(zone.achievId, hit._zoneIdx, rare)
-    local cr, cg, cb = GetZoneColor(zone)
-    SetRareRowVisual(hit, hit._dot, hit._lbl, killStat, achieved, cr, cg, cb, GetRaresAlpha(), hover)
+    SetRareRowVisual(hit, killStat, achieved, GetRaresAlpha(), hover)
     return killStat, achieved
 end
 
@@ -488,15 +503,16 @@ local function CreateRareRow(body)
 
     local dot = CreateFrame("Frame", nil, hit, "BackdropTemplate")
     dot:SetSize(DOT_SIZE, DOT_SIZE)
-    dot:SetPoint("LEFT", hit, "LEFT", 4, 0)
+    dot:SetPoint("LEFT", hit, "LEFT", 5, 0)
     dot:SetBackdrop(MakeBackdrop())
 
     local lbl = hit:CreateFontString(nil, "OVERLAY")
-    lbl:SetFont(ns.FONT_ROWS, db.raresFontSize or 9, GetFontFlags())
-    lbl:SetPoint("LEFT", dot, "RIGHT", 5, 0)
-    lbl:SetPoint("RIGHT", hit, "RIGHT", -4, 0)
+    lbl:SetFont(ns.FONT_ROWS, db.raresFontSize or DEFAULT_FONT_SIZE, GetFontFlags())
+    lbl:SetPoint("LEFT", dot, "RIGHT", 4, 0)
+    lbl:SetPoint("RIGHT", hit, "RIGHT", -3, 0)
     lbl:SetJustifyH("LEFT")
     lbl:SetJustifyV("MIDDLE")
+    lbl:SetWordWrap(false)
 
     hit._dot = dot
     hit._lbl = lbl
@@ -569,19 +585,17 @@ local function GetRareVisibilityKey(zone, rare, index)
     return zone.key .. ":" .. id
 end
 
-local function IsRareVisible(hidden, hideKilled, zone, rare, index)
-    return not (hidden and hidden[GetRareVisibilityKey(zone, rare, index)])
-        and not (hideKilled and GetRareKillState(rare) == "today")
+local function GetRareFilters(db)
+    return db.raresShowFilters ~= false and activeFilter or "all",
+        db.raresShowSearch ~= false and searchQuery or ""
 end
 
-local function CountVisibleRares(db, zone)
-    local hidden = db.raresHiddenEntries and next(db.raresHiddenEntries) and db.raresHiddenEntries
-    if not db.raresHideKilled and not hidden then return #zone.rares end
-    local count = 0
-    for index, rare in ipairs(zone.rares) do
-        if IsRareVisible(hidden, db.raresHideKilled, zone, rare, index) then count = count + 1 end
-    end
-    return count
+local function MatchesRareFilters(rare, status, filter, query, hideKilled)
+    if filter == "completed" and not status.weekly then return false end
+    if filter == "remaining" and status.weekly then return false end
+    if filter == "all" and hideKilled and status.killStatus == "today" then return false end
+    if query == "" then return true end
+    return string.find(GetRareDisplayName(rare):lower(), query, 1, true) ~= nil
 end
 
 local function ResetRareRow(hit)
@@ -596,40 +610,25 @@ local function ResetRareRow(hit)
     hit:Hide()
 end
 
-local function PopulateZoneRows(data)
-    local db = MR.db and MR.db.profile or {}
-    local hidden = db.raresHiddenEntries and next(db.raresHiddenEntries) and db.raresHiddenEntries
-    local zone = data.zone
+local function PopulateZoneRows(data, result)
     local body = data.body
-    local visibleRares, zoneIdxList = body.visibleRares, body.zoneIdxList
-    wipe(visibleRares)
-    wipe(zoneIdxList)
-
-    for zIdx, rare in ipairs(zone.rares) do
-        if IsRareVisible(hidden, db.raresHideKilled, zone, rare, zIdx) then
-            visibleRares[#visibleRares + 1] = rare
-            zoneIdxList[#zoneIdxList + 1] = zIdx
-        end
-    end
-
-    for i, rare in ipairs(visibleRares) do
+    for i, zoneIndex in ipairs(result.indices) do
+        local rare = data.zone.rares[zoneIndex]
         local hit = body.rowBtns[i]
         if not hit then
             hit = CreateRareRow(body)
             body.rowBtns[i] = hit
-            body.dotList[i] = hit._dot
-            body.nameLbls[i] = hit._lbl
-        elseif hit._mrHover and hit._rare ~= rare then
+        elseif hit._mrHover and (hit._rare ~= rare or hit._zone ~= data.zone) then
             ResetRareRow(hit)
         end
         hit._rare = rare
-        hit._zone = zone
-        hit._zoneIdx = zoneIdxList[i]
+        hit._zone = data.zone
+        hit._zoneIdx = zoneIndex
         hit._lbl:SetText(GetRareDisplayName(rare))
         hit:Show()
     end
 
-    for i = #visibleRares + 1, #body.rowBtns do
+    for i = #result.indices + 1, #body.rowBtns do
         ResetRareRow(body.rowBtns[i])
     end
 end
@@ -685,21 +684,12 @@ local function CreateZoneSection(f)
     barFill:SetPoint("BOTTOMLEFT", barBg, "BOTTOMLEFT", 0, 0)
     barFill:SetWidth(1)
 
-    local shimmer = barBg:CreateTexture(nil, "OVERLAY")
-    shimmer:SetAllPoints(barFill)
-    shimmer:SetColorTexture(1, 1, 1, 0)
-    f.shimmerTextures[#f.shimmerTextures + 1] = shimmer
-
     local body = CreateFrame("Frame", nil, content, "BackdropTemplate")
     body:SetHeight(1)
     body:SetBackdrop(MakeBackdrop())
     ns.HookBackdropFrame(body, "content")
     body:Hide()
-    body.dotList = {}
-    body.nameLbls = {}
     body.rowBtns = {}
-    body.visibleRares = {}
-    body.zoneIdxList = {}
 
     data.header = zHdr
     data.arrow = arrow
@@ -715,8 +705,6 @@ end
 local function ResetZoneRows(data)
     local body = data.body
     for _, hit in ipairs(body.rowBtns) do ResetRareRow(hit) end
-    wipe(body.visibleRares)
-    wipe(body.zoneIdxList)
 end
 
 local function ReleaseZoneSection(frame, key, data)
@@ -729,31 +717,256 @@ local function ReleaseZoneSection(frame, key, data)
     frame.zonePool[#frame.zonePool + 1] = data
 end
 
-local function ApplyRaresZones(f)
-    local visible = GetVisibleZones()
-    local singleZone = #visible == 1
+local function GetSelectedZoneOption()
+    local db = MR.db and MR.db.profile or {}
+    return selectedZoneKey or (db.raresShowAllZones and "all" or "current")
+end
 
-    f.visibleZones = visible
-    f.zonesKey = GetVisibleZonesKey(visible)
-    if f.titleText then
-        if singleZone then
-            f.titleText:SetText("Rares  -  " .. GetZoneDisplayName(visible[1]))
-        else
-            f.titleText:SetText("Rares  -  Midnight")
+local function GetZoneOptions()
+    local db = MR.db and MR.db.profile or {}
+    local current = ZONE_BY_KEY[GetCurrentZoneKey()]
+    local options = {
+        { key = "current", label = L["Rares_CurrentZone"],
+            selectedLabel = IsZoneEnabled(db, current) and GetZoneDisplayName(current) or nil },
+        { key = "all", label = L["Config_RaresShowAllZones"] },
+    }
+    for _, zone in ipairs(ZONES) do
+        if IsZoneEnabled(db, zone) then
+            options[#options + 1] = { key = zone.key, label = GetZoneDisplayName(zone, true) }
         end
     end
+    return options
+end
 
-    if LayoutRaresFrame then LayoutRaresFrame(f) end
+local function ApplyRaresZones(f)
+    local visible = GetVisibleZones()
+    local zonesKey = GetVisibleZonesKey(visible)
+    if f.zonesKey ~= zonesKey then
+        wipe(f.filterCollapsed)
+        f._scroll:SetVerticalScroll(0)
+    end
+    f.visibleZones = visible
+    f.zonesKey = zonesKey
+    f.zoneDropdown:Update()
+    LayoutRaresFrame(f)
+end
+
+local function IsFilteringRares(db)
+    local filter, query = GetRareFilters(db)
+    return query ~= "" or filter ~= "all"
 end
 
 ToggleZoneCollapsed = function(f, zoneKey)
-    collapsed[zoneKey] = not collapsed[zoneKey]
-    if MR.db then
-        if not MR.db.profile.raresCollapsed then MR.db.profile.raresCollapsed = {} end
-        MR.db.profile.raresCollapsed[zoneKey] = collapsed[zoneKey]
+    local db = MR.db and MR.db.profile or {}
+    if IsFilteringRares(db) then
+        f.filterCollapsed[zoneKey] = not f.filterCollapsed[zoneKey]
+    else
+        collapsed[zoneKey] = not collapsed[zoneKey]
+        if MR.db then
+            if not MR.db.profile.raresCollapsed then MR.db.profile.raresCollapsed = {} end
+            MR.db.profile.raresCollapsed[zoneKey] = collapsed[zoneKey]
+        end
     end
-    LayoutRaresFrame(f)
-    RefreshRaresFrame()
+    LayoutRaresFrame(f, true)
+end
+
+local function ApplyRaresWindowColor(f)
+    local alpha = GetRaresAlpha()
+    f:SetBackdropColor(0.018, 0.024, 0.034, 0.97 * alpha)
+    f:SetBackdropBorderColor(0.13, 0.28, 0.34, alpha)
+    f.topAccent:SetAlpha(alpha * 0.85)
+    local r, g, b = unpack(ns.COLORS.titlebar)
+    f.titleBar:SetBackdropColor(r, g, b, 0.92 * alpha)
+end
+
+local function RefreshRaresFilterButton(button)
+    local selected = activeFilter == button.filterKey
+    local hovered = button:IsMouseOver()
+    local alpha = GetRaresAlpha()
+    local theme = ns.GetInterfaceTheme()
+    local r, g, b = GetRaresAccent()
+    if theme then
+        local fill = (selected or hovered) and theme.headerColor or theme.contentTint
+        local border = selected and theme.selectedCardBorder or theme.contentBorder
+        button:SetBackdropColor(fill[1], fill[2], fill[3], 0.94 * alpha)
+        button:SetBackdropBorderColor(border[1], border[2], border[3], alpha)
+    elseif selected or hovered then
+        button:SetBackdropColor(0.026 + r * 0.13, 0.040 + g * 0.13, 0.052 + b * 0.13, 0.95 * alpha)
+        button:SetBackdropBorderColor(r, g, b, (selected and 0.86 or 0.54) * alpha)
+    else
+        button:SetBackdropColor(0.025, 0.042, 0.062, 0.90 * alpha)
+        button:SetBackdropBorderColor(0.15, 0.29, 0.34, alpha)
+    end
+    button.label:SetTextColor(unpack(selected and TEXT_COLOR or MUTED))
+end
+
+local function ResetRareListLayout(frame)
+    wipe(frame.filterCollapsed)
+    frame._scroll:SetVerticalScroll(0)
+    LayoutRaresFrame(frame)
+end
+
+local function CreateRaresControls(f, titleBar, headerBottom)
+    local controls = CreateFrame("Frame", nil, f)
+    if headerBottom then
+        controls:SetPoint("TOPLEFT", f, "TOPLEFT", OUTER_PAD, -5)
+        controls:SetPoint("TOPRIGHT", f, "TOPRIGHT", -OUTER_PAD, -5)
+    else
+        controls:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", OUTER_PAD, -5)
+        controls:SetPoint("TOPRIGHT", titleBar, "BOTTOMRIGHT", -OUTER_PAD, -5)
+    end
+    f.controls = controls
+
+    local progress = CreateFrame("Frame", nil, controls)
+    progress:SetHeight(PROGRESS_H)
+    f.progressRow = progress
+
+    local progressText = progress:CreateFontString(nil, "OVERLAY")
+    progressText:SetPoint("LEFT", progress, "LEFT", 0, 0)
+    progressText:SetTextColor(unpack(TEXT_COLOR))
+    f.progressText = progressText
+
+    local progressBar = CreateFrame("StatusBar", nil, progress, "BackdropTemplate")
+    progressBar:SetPoint("RIGHT", progress, "RIGHT", 0, 0)
+    progressBar:SetPoint("LEFT", progressText, "RIGHT", 9, 0)
+    progressBar:SetHeight(6)
+    progressBar:SetBackdrop(MakeBackdrop())
+    progressBar:SetStatusBarTexture(ns.GetDefaultBackgroundTexture())
+    progressBar:SetMinMaxValues(0, 1)
+    progressBar:SetValue(0)
+    f.progressBar = progressBar
+
+    local shimmer = progressBar:CreateTexture(nil, "OVERLAY")
+    shimmer:SetAllPoints(progressBar:GetStatusBarTexture())
+    shimmer:SetColorTexture(1, 1, 1, 1)
+    shimmer:SetAlpha(0)
+    f.shimmerTextures = { shimmer }
+
+    local searchBox = CreateFrame("Frame", nil, controls, "BackdropTemplate")
+    searchBox:SetHeight(CONTROL_H)
+    searchBox:SetBackdrop(MakeBackdrop())
+    f.searchBox = searchBox
+
+    local searchIcon = searchBox:CreateTexture(nil, "ARTWORK")
+    searchIcon:SetSize(11, 11)
+    searchIcon:SetPoint("LEFT", searchBox, "LEFT", 5, 0)
+    searchIcon:SetTexture("Interface\\Common\\UI-Searchbox-Icon")
+    ns.RegisterThemedVertexTexture(searchIcon, 0.25, 0.78, 0.68)
+
+    local input = CreateFrame("EditBox", nil, searchBox)
+    input:SetPoint("LEFT", searchIcon, "RIGHT", 4, 0)
+    input:SetPoint("RIGHT", searchBox, "RIGHT", -19, 0)
+    input:SetHeight(CONTROL_H - 4)
+    input:SetAutoFocus(false)
+    input:SetMaxLetters(80)
+    input:SetTextColor(unpack(TEXT_COLOR))
+    f.searchInput = input
+
+    local placeholder = searchBox:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    placeholder:SetPoint("LEFT", input, "LEFT", 0, 0)
+    placeholder:SetPoint("RIGHT", searchBox, "RIGHT", -4, 0)
+    placeholder:SetJustifyH("LEFT")
+    placeholder:SetWordWrap(false)
+    placeholder:SetText(L["Rares_Search"])
+    placeholder:SetTextColor(unpack(MUTED))
+    f.searchPlaceholder = placeholder
+
+    local clear = ns.HeaderButton(searchBox, {
+        size = 14,
+        text = "x",
+        color = MUTED,
+        onClick = function()
+            input:SetText("")
+            input:ClearFocus()
+        end,
+    })
+    clear:SetPoint("RIGHT", searchBox, "RIGHT", -3, 0)
+    f.clearSearch = clear
+
+    local function RefreshSearchFocus()
+        local alpha = GetRaresAlpha()
+        local theme = ns.GetInterfaceTheme()
+        local r, g, b = 0.026, 0.040, 0.054
+        if theme then r, g, b = unpack(theme.contentTint) end
+        searchBox:SetBackdropColor(r, g, b, 0.98 * alpha)
+        if input:HasFocus() then
+            r, g, b = GetRaresAccent()
+        elseif theme then
+            r, g, b = unpack(theme.contentBorder)
+        else
+            r, g, b = 0.15, 0.29, 0.34
+        end
+        searchBox:SetBackdropBorderColor(r, g, b, alpha)
+    end
+
+    searchBox:EnableMouse(true)
+    searchBox:SetScript("OnMouseDown", function() input:SetFocus() end)
+    input:SetScript("OnEditFocusGained", RefreshSearchFocus)
+    input:SetScript("OnEditFocusLost", RefreshSearchFocus)
+    input:SetScript("OnHide", function(self) self:ClearFocus() end)
+    input:SetScript("OnEscapePressed", function(self)
+        self:SetText("")
+        self:ClearFocus()
+    end)
+    input:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    input:SetScript("OnTextChanged", function(self)
+        searchText = self:GetText()
+        placeholder:SetShown(searchText == "")
+        clear:SetShown(searchText ~= "")
+        local query = searchText:match("^%s*(.-)%s*$"):lower()
+        if searchQuery == query then return end
+        searchQuery = query
+        ResetRareListLayout(f)
+    end)
+    f.RefreshSearchFocus = RefreshSearchFocus
+    ns.HookBackdropFrame(searchBox, "inset")
+    ns.RegisterThemedState(searchBox, RefreshSearchFocus)
+
+    local function SelectFilter(key)
+        input:ClearFocus()
+        if activeFilter == key then return end
+        activeFilter = key
+        ResetRareListLayout(f)
+    end
+
+    f.filterDropdown = ns.CreateDropdown(controls, {
+        height = CONTROL_H,
+        maxHeight = CONTROL_H,
+        labelInset = 5,
+        labelRightInset = -15,
+        caretInset = -5,
+        textYOffset = 0,
+        showClippedLabel = true,
+        alpha = GetRaresAlpha,
+        fontSize = function() return f.controlFontSize or DEFAULT_FONT_SIZE end,
+        getSelected = function() return activeFilter end,
+        getOptions = function() return FILTERS end,
+        onSelect = SelectFilter,
+    })
+    f.filterDropdown:Hide()
+
+    local filters = CreateFrame("Frame", nil, controls)
+    filters:SetHeight(CONTROL_H)
+    f.filters = filters
+    f.filterButtons = {}
+    f.filterButtonWidths = {}
+    for index, filter in ipairs(FILTERS) do
+        local button = CreateFrame("Button", nil, filters, "BackdropTemplate")
+        button:SetHeight(CONTROL_H)
+        button:SetBackdrop(MakeBackdrop())
+        button.filterKey = filter.key
+        local label = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        label:SetPoint("LEFT", button, "LEFT", 2, 0)
+        label:SetPoint("RIGHT", button, "RIGHT", -2, 0)
+        label:SetWordWrap(false)
+        label:SetText(filter.label)
+        button.label = label
+        button:SetScript("OnEnter", RefreshRaresFilterButton)
+        button:SetScript("OnLeave", RefreshRaresFilterButton)
+        button:SetScript("OnClick", function() SelectFilter(button.filterKey) end)
+        ns.RegisterThemedState(button, RefreshRaresFilterButton)
+        f.filterButtons[index] = button
+    end
 end
 
 local function RebuildRaresFrame()
@@ -779,13 +992,7 @@ local function RebuildRaresFrame()
         end
     end
 
-    local alpha = GetRaresAlpha()
-    raresFrame:SetBackdropColor(0.018, 0.024, 0.034, 0.97 * alpha)
-    raresFrame:SetBackdropBorderColor(0.13, 0.28, 0.34, alpha)
-    if raresFrame.topAccent then raresFrame.topAccent:SetAlpha(alpha) end
-    for _, data in pairs(raresFrame.zoneData) do
-        StyleZoneSection(data)
-    end
+    ApplyRaresWindowColor(raresFrame)
 
     RestoreManagedFramePos(raresFrame, "raresPos", 580, 0)
     MR.raresFrame = raresFrame
@@ -802,9 +1009,8 @@ BuildRaresFrame = function()
     if MR.NoteRefreshSource then MR:NoteRefreshSource("Rares:Build", true) end
     RefreshFonts()
     local db         = MR.db and MR.db.profile or {}
-    local W          = db.raresWidth  or DEFAULT_W
+    local W          = math.max(MIN_W, db.raresWidth or DEFAULT_W)
     local H          = db.raresHeight or DEFAULT_H
-    local alpha      = math.max(0, math.min(db.raresAlpha or 1.0, 1.0))
     local minimized  = db.raresMinimized or false
     local headerBottom = IsManagedHeaderBottom()
 
@@ -818,20 +1024,13 @@ BuildRaresFrame = function()
     MR:RegisterPriorityFrame(f)
     f.layoutKey = GetRaresShellKey()
     f:SetSize(W, minimized and TITLE_H or H)
-    f:SetBackdropColor(0.018, 0.024, 0.034, 0.97 * alpha)
-    f:SetBackdropBorderColor(0.13, 0.28, 0.34, alpha)
     RestoreManagedFramePos(f, "raresPos", 580, 0)
-
-    f.leftAccent = nil
-    f.topAccent  = TopAccent(f, ns.ResolveThemeColor(0.25, 0.78, 0.68))
-    if ns.RegisterThemedTexture then ns.RegisterThemedTexture(f.topAccent, 0.25, 0.78, 0.68) end
-    if f.leftAccent then f.leftAccent:SetAlpha(alpha) end
-    if f.topAccent  then f.topAccent:SetAlpha(alpha)  end
+    f.topAccent = TopAccent(f, 0.25, 0.78, 0.68)
 
     local titleBar = TitleBar(f, TITLE_H)
     ns.HookBackdropFrame(titleBar, "trackerTitle")
     f.titleBar = titleBar
-    titleBar:SetBackdropColor(0, 0, 0, 0)
+    ns.RegisterThemedState(f, ApplyRaresWindowColor)
     titleBar:SetClipsChildren(true)
     titleBar:ClearAllPoints()
     if headerBottom then
@@ -876,20 +1075,45 @@ BuildRaresFrame = function()
     gearBtn:SetPoint("RIGHT", minBtn, "LEFT", -3, 0)
     UpdateMinBtn()
 
-    local titleFontSize = math.max(9, (db.raresFontSize or 9) + 1)
-    local titleTxt = titleBar:CreateFontString(nil, "OVERLAY")
+    local titleTxt = titleBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     f.titleText = titleTxt
-    titleTxt:SetFont(ns.FONT_HEADERS, titleFontSize, GetFontFlags())
-    titleTxt:SetPoint("LEFT",  titleBar, "LEFT", 9, 0)
-    titleTxt:SetPoint("RIGHT", gearBtn, "LEFT", -6, 0)
     titleTxt:SetJustifyH("LEFT")
     titleTxt:SetWordWrap(false)
-    titleTxt:SetText("Rares  -  Midnight")
+    titleTxt:SetText(L["Forever_Rares"])
     ns.RegisterThemedFontString(titleTxt, 0.85, 0.90, 0.89)
+
+    local zoneDropdown = ns.CreateDropdown(titleBar, {
+        height = 18,
+        heightPadding = 6,
+        maxHeight = ZONE_PICKER_H,
+        labelInset = 6,
+        labelRightInset = -16,
+        caretInset = -5,
+        textYOffset = 0,
+        showClippedLabel = true,
+        alpha = GetRaresAlpha,
+        fontSize = function() return math.max(9, math.min(13, db.raresFontSize or DEFAULT_FONT_SIZE)) end,
+        getSelected = GetSelectedZoneOption,
+        getOptions = GetZoneOptions,
+        onSelect = function(key)
+            f.searchInput:ClearFocus()
+            if key == GetSelectedZoneOption() then return end
+            selectedZoneKey = key ~= "current" and key ~= "all" and key or nil
+            if not selectedZoneKey then
+                db.raresShowAllZones = key == "all"
+                lastVisibleZoneMode = db.raresShowAllZones and "all" or GetCurrentZoneKey()
+            end
+            ApplyRaresZones(f)
+            if raresCfgFrame and raresCfgFrame:IsShown() then PopulateRaresConfig(raresCfgFrame) end
+        end,
+    })
+    f.zoneDropdown = zoneDropdown
+    CreateRaresControls(f, titleBar, headerBottom)
 
     ApplyMinimized = function(isMin)
         if MR.db then MR.db.profile.raresMinimized = isMin end
         if minBtn.RefreshLabel then minBtn:RefreshLabel() end
+        f.controls:SetShown(not isMin)
         if isMin then
             if f._scroll      then f._scroll:Hide()   end
             if f._track       then f._track:Hide()    end
@@ -902,24 +1126,23 @@ BuildRaresFrame = function()
             if f._scroll  then f._scroll:Show()  end
             if f._track   then f._track:Show()   end
             if f._dragger then f._dragger:Show()  end
-            ApplyFrameHeight(f, MR.db and MR.db.profile.raresHeight or DEFAULT_H)
+            ApplyFrameHeight(f, f.expandedHeight or DEFAULT_H)
             if f.UpdateScrollBar then f.UpdateScrollBar() end
         end
     end
     f.ApplyMinimized = ApplyMinimized
 
     local scroll = CreateFrame("ScrollFrame", nil, f)
+    scroll:SetPoint("TOPLEFT", f.controls, "BOTTOMLEFT", 0, -6)
     if headerBottom then
-        scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -4)
-        scroll:SetPoint("BOTTOMRIGHT", titleBar, "TOPRIGHT", -8, 1)
+        scroll:SetPoint("BOTTOMRIGHT", titleBar, "TOPRIGHT", -11, 5)
     else
-        scroll:SetPoint("TOPLEFT", titleBar, "BOTTOMLEFT", 0, -1)
-        scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -8, 4)
+        scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -11, 8)
     end
     f._scroll = scroll
 
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(W - 8, 1)
+    content:SetSize(W - SCROLL_INSET, 1)
     f._content = content
 
     local track = CreateFrame("Frame", nil, f)
@@ -930,21 +1153,30 @@ BuildRaresFrame = function()
 
     local UpdateScrollBar, thumb = ns.AttachScrollList(scroll, content, track, {
         hideTrack = true,
-        trackColor = { 0, 0, 0, 0.22 },
-        thumbColor = { 0.25, 0.78, 0.68, 0.62 },
+        trackColor = { 0.08, 0.15, 0.19, 0.56 },
+        thumbColor = { 0.25, 0.78, 0.68, 0.78 },
     })
     f._thumb = thumb
     f.UpdateScrollBar = UpdateScrollBar
 
-    f.shimmerElapsed  = 0
-    f.shimmerTextures = {}
+    f.shimmerElapsed = 0
     ApplyRaresFrameUpdater(f)
 
     f.zoneData = {}
     f.zonePool = {}
     f.zoneLayouts = {}
     f.zoneLayoutsByKey = {}
+    f.zoneResults = {}
+    f.filterCollapsed = {}
     f.visibleZones = {}
+
+    local emptyText = content:CreateFontString(nil, "OVERLAY")
+    emptyText:SetPoint("TOPLEFT", content, "TOPLEFT", 3, -11)
+    emptyText:SetPoint("TOPRIGHT", content, "TOPRIGHT", -3, -11)
+    emptyText:SetTextColor(unpack(MUTED))
+    emptyText:SetWordWrap(true)
+    emptyText:Hide()
+    f.emptyText = emptyText
     scroll:HookScript("OnVerticalScroll", function() RenderRaresViewport(f) end)
     scroll:HookScript("OnSizeChanged", function() RenderRaresViewport(f) end)
     scroll:HookScript("OnShow", function() RenderRaresViewport(f) end)
@@ -977,9 +1209,12 @@ BuildRaresFrame = function()
         end
         local cx, cy = GetCursorPosition()
         local scale  = f:GetEffectiveScale()
-        cx = cx / scale;  cy = cy / scale
-        f:SetWidth( math.max(MIN_W, math.min(MAX_W, dragStartW + (cx - dragStartX))))
-        f:SetHeight(math.max(MIN_H, math.min(MAX_H, dragStartH + (dragStartY - cy))))
+        cx, cy = cx / scale, cy / scale
+        local width = math.max(MIN_W, math.min(MAX_W, math.floor(dragStartW + cx - dragStartX)))
+        local height = math.max(MIN_H, math.min(MAX_H, math.floor(dragStartH + dragStartY - cy)))
+        if dragger._lastWidth == width and dragger._lastHeight == height then return end
+        dragger._lastWidth, dragger._lastHeight = width, height
+        LayoutRaresFrame(f, true, width, height)
     end
     dragger:SetScript("OnMouseDown", function(_, button)
         if button == "LeftButton" and not db.raresLocked then
@@ -989,6 +1224,7 @@ BuildRaresFrame = function()
             dragStartX, dragStartY = GetCursorPosition()
             dragStartX = dragStartX / scale
             dragStartY = dragStartY / scale
+            dragger._lastWidth, dragger._lastHeight = dragStartW, dragStartH
             dragger._dragging = true
             dragger:SetScript("OnUpdate", UpdateRaresResize)
         end
@@ -1012,6 +1248,7 @@ BuildRaresFrame = function()
     end)
 
     if minimized then
+        f.controls:Hide()
         scroll:Hide()
         track:Hide()
         thumb:Hide()
@@ -1024,26 +1261,70 @@ BuildRaresFrame = function()
     return f
 end
 
-local function RefreshZoneSection(data)
-    if not data.body:IsShown() then return end
-    local zone = data.zone
-    local cr, cg, cb = GetZoneColor(zone)
-    local numDone, numTotal = GetZoneStatus(zone)
-    data.count:SetText(string.format("%d/%d", numDone, numTotal))
+local function RefreshZoneSection(data, layout)
+    local result = layout.result
+    local done, total = result.done, result.total
+    data.count:SetText(string.format("%d/%d", done, total))
     local barW = data.barBg:GetWidth()
-    if barW and barW > 0 then
-        local pct = numTotal > 0 and (numDone / numTotal) or 0
-        data.barFill:SetWidth(math.max(1, barW * pct))
-        if numDone >= numTotal then
-            data.barFill:SetColorTexture(0.90, 0.78, 0.18, 1)
-        else
-            data.barFill:SetColorTexture(cr, cg, cb, 0.80)
-        end
+    data.barFill:SetShown(done > 0)
+    if done > 0 and barW > 0 then
+        data.barFill:SetWidth(math.max(1, barW * done / total))
     end
-    for index = 1, #data.body.visibleRares do
+    if not layout.open then return end
+
+    local alpha = GetRaresAlpha()
+    for index, zoneIndex in ipairs(result.indices) do
         local hit = data.body.rowBtns[index]
-        UpdateRareRowVisual(hit, hit._mrHover)
+        local status = result.status[zoneIndex]
+        SetRareRowVisual(hit, status.killStatus, status.ever, alpha, hit._mrHover)
     end
+end
+
+local function RefreshRaresProgress(frame)
+    if not frame.progressRow:IsShown() then return end
+    local done, total = frame.raresDone, frame.raresTotal
+    local progress = frame.progressBar
+    frame.progressText:SetText(string.format(L["Rares_WeeklyProgress"], done, total))
+    if frame.compact or frame.progressText:GetStringWidth() > frame.controls:GetWidth() - 55 then
+        frame.progressText:SetText(string.format("%d/%d", done, total))
+    end
+    progress:SetMinMaxValues(0, math.max(1, total))
+    progress:SetValue(done)
+    frame.shimmerTextures[1]:SetShown(done > 0)
+end
+
+local function UpdateRareResults(frame)
+    local db = MR.db and MR.db.profile or {}
+    local filter, query = GetRareFilters(db)
+    local hidden = db.raresHiddenEntries
+    if hidden and not next(hidden) then hidden = nil end
+    local results = frame.zoneResults
+    local done, total, matches = 0, 0, 0
+    local changed = #results ~= #frame.visibleZones
+    for zoneIndex, zone in ipairs(frame.visibleZones) do
+        local result = results[zoneIndex] or { indices = {} }
+        if result.zone ~= zone then changed = true end
+        result.zone = zone
+        result.done, result.total, result.status = GetZoneStatus(zone)
+        local indices, count = result.indices, 0
+        for index, rare in ipairs(zone.rares) do
+            if not (hidden and hidden[GetRareVisibilityKey(zone, rare, index)])
+                and MatchesRareFilters(rare, result.status[index], filter, query, db.raresHideKilled) then
+                count = count + 1
+                if indices[count] ~= index then changed = true end
+                indices[count] = index
+            end
+        end
+        if #indices ~= count then changed = true end
+        for index = #indices, count + 1, -1 do indices[index] = nil end
+        results[zoneIndex] = result
+        done = done + result.done
+        total = total + result.total
+        matches = matches + count
+    end
+    for index = #results, #frame.visibleZones + 1, -1 do results[index] = nil end
+    frame.raresDone, frame.raresTotal, frame.matchCount = done, total, matches
+    return changed
 end
 
 RefreshRaresFrame = function()
@@ -1051,27 +1332,15 @@ RefreshRaresFrame = function()
     MR._raresWindowRefreshCount = (MR._raresWindowRefreshCount or 0) + 1
     if MR.NoteRefreshSource then MR:NoteRefreshSource("Rares:Refresh", true) end
 
-    local db = MR.db and MR.db.profile or {}
-    if db.raresHideKilled then
-        for _, layout in ipairs(raresFrame.zoneLayouts) do
-            if layout.open and layout.visibleCount ~= CountVisibleRares(db, layout.zone) then
-                LayoutRaresFrame(raresFrame)
-                return
-            end
-        end
-        for _, data in pairs(raresFrame.zoneData) do
-            for _, rare in ipairs(data.body.visibleRares) do
-                if GetRareKillState(rare) == "today" then
-                    LayoutRaresFrame(raresFrame)
-                    return
-                end
-            end
-        end
+    if UpdateRareResults(raresFrame) then
+        LayoutRaresFrame(raresFrame, true)
+        return
     end
-
-    for _, data in pairs(raresFrame.zoneData) do RefreshZoneSection(data) end
-
-    if raresFrame.UpdateScrollBar then raresFrame.UpdateScrollBar() end
+    RefreshRaresProgress(raresFrame)
+    if not raresFrame._scroll:IsShown() then return end
+    for key, data in pairs(raresFrame.zoneData) do
+        RefreshZoneSection(data, raresFrame.zoneLayoutsByKey[key])
+    end
 end
 
 
@@ -1238,10 +1507,26 @@ PopulateRaresConfig = function(f)
         Check(L["Config_RaresShowAllZones"],
             function() return db.raresShowAllZones end,
             function(v)
+                selectedZoneKey = nil
                 db.raresShowAllZones = v
                 lastVisibleZoneMode = v and "all" or GetCurrentZoneKey()
                 RebuildRaresFrame()
             end)
+
+        local controls = {
+            { "raresShowSearch", "Config_RaresShowSearch" },
+            { "raresShowFilters", "Config_RaresShowFilters" },
+            { "raresShowProgress", "Config_RaresShowProgress" },
+        }
+        for _, control in ipairs(controls) do
+            local key = control[1]
+            Check(L[control[2]],
+                function() return db[key] ~= false end,
+                function(v)
+                    db[key] = v
+                    LayoutRaresFrame(raresFrame)
+                end)
+        end
 
         Gap(4); Divider()
         Slider(L["WIDTH"], MIN_W, MAX_W, 10,
@@ -1255,22 +1540,20 @@ PopulateRaresConfig = function(f)
             function() return db.raresHeight or DEFAULT_H end,
             function(v)
                 db.raresHeight = math.floor(v / 10) * 10
-                if raresFrame and not db.raresMinimized then
-                    raresFrame:SetHeight(db.raresHeight)
-                end
+                LayoutRaresFrame(raresFrame)
             end,
             0.16, 0.75, 0.78)
         local syncFs = MR.db.profile.syncWindowFontSize
         Slider(L["Config_FontSize"], 7, 16, 1,
-            function() return db.raresFontSize or 9 end,
+            function() return db.raresFontSize or DEFAULT_FONT_SIZE end,
             function(v) db.raresFontSize = math.floor(v); LayoutRaresFrame(raresFrame); RefreshRaresFrame() end,
             0.78, 0.55, 0.16, syncFs)
 
         do
-            local presets = { {"S", 8}, {"M", 9}, {"L", 11}, {"XL", 13} }
+            local presets = { {"S", 8}, {"M", DEFAULT_FONT_SIZE}, {"L", 13}, {"XL", 16} }
             local btnW = math.floor((contentW - 6) / #presets)
             for i, p in ipairs(presets) do
-                local isActive = (not syncFs) and ((db.raresFontSize or 9) == p[2])
+                local isActive = (not syncFs) and ((db.raresFontSize or DEFAULT_FONT_SIZE) == p[2])
                 local pb = CreateFrame("Button", nil, body, "BackdropTemplate")
                 pb:SetSize(btnW, 16)
                 pb:SetPoint("TOPLEFT", body, "TOPLEFT", P + (i - 1) * (btnW + 2), yOff - 2)
@@ -1308,19 +1591,8 @@ PopulateRaresConfig = function(f)
             function(v)
                 db.raresAlpha = v
                 if raresFrame then
-                    raresFrame:SetBackdropColor(0.018, 0.024, 0.034, 0.97 * v)
-                    raresFrame:SetBackdropBorderColor(0.13, 0.28, 0.34, v)
-                    if raresFrame.leftAccent then raresFrame.leftAccent:SetAlpha(v) end
-                    if raresFrame.topAccent  then raresFrame.topAccent:SetAlpha(v)  end
-                    if raresFrame.zoneData then
-                        for _, zd in pairs(raresFrame.zoneData) do
-                            local zone = zd.zone
-                            local cr, cg, cb = GetZoneColor(zone)
-                            zd.barBg:SetBackdropColor(0.010, 0.012, 0.016, 0.82 * v)
-                            zd.body:SetBackdropColor(0.012 + cr * 0.020, 0.016 + cg * 0.020, 0.022 + cb * 0.020, 0.66 * v)
-                            zd.body:SetBackdropBorderColor(cr*0.18, cg*0.18, cb*0.18, 0.42 * v)
-                        end
-                    end
+                    ApplyRaresWindowColor(raresFrame)
+                    LayoutRaresFrame(raresFrame, true)
                 end
             end,
             0.40, 0.40, 0.40)
@@ -1560,63 +1832,61 @@ PopulateRaresConfig = function(f)
     end
 end
 
-local function LayoutZoneSection(frame, data, layout, newZone)
+local function LayoutZoneSection(frame, data, layout)
     local db = MR.db and MR.db.profile or {}
-    local width = db.raresWidth or DEFAULT_W
-    local cols = width >= 220 and COLS or 1
-    local rowHeight = GetRowH()
-    local colW = (width - 8 - OUTER_PAD * 2) / cols
-    local fontSize = db.raresFontSize or 9
+    local cols = frame.columns
+    local rowHeight = frame.rowHeight
+    local colW = (frame._content:GetWidth() - (cols - 1) * COLUMN_GAP) / cols
+    local fontSize = db.raresFontSize or DEFAULT_FONT_SIZE
     local fontFlags = GetFontFlags()
 
     data.zone = layout.zone
-    data.arrow:SetFont(ns.FONT_ROWS, math.max(8, fontSize), fontFlags)
-    data.name:SetFont(ns.FONT_HEADERS, math.max(9, fontSize + 1), fontFlags)
-    data.count:SetFont(ns.FONT_ROWS, math.max(8, fontSize), fontFlags)
+    data.arrow:SetFont(FONT_ROWS, math.max(8, fontSize), fontFlags)
+    data.name:SetFont(FONT_HEADERS, math.max(9, fontSize + 1), fontFlags)
+    data.count:SetFont(FONT_ROWS, math.max(8, fontSize), fontFlags)
     data.name:SetText(GetZoneDisplayName(data.zone))
     StyleZoneSection(data)
-    if newZone then data.barFill:SetWidth(1) end
+
     if layout.header then
         data.header:ClearAllPoints()
-        data.header:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -layout.top)
-        data.header:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -layout.top)
-        data.arrow:SetText(layout.open and "|cff889095-|r" or "|cff889095+|r")
-        if not layout.open then data.count:SetText("") end
+        data.header:SetPoint("TOPLEFT", frame._content, "TOPLEFT", 0, -layout.top)
+        data.header:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", 0, -layout.top)
+        data.arrow:SetText(layout.open and "-" or "+")
+        data.barBg:ClearAllPoints()
+        data.barBg:SetPoint("TOPLEFT", data.header, "BOTTOMLEFT", 0, 0)
+        data.barBg:SetPoint("TOPRIGHT", data.header, "BOTTOMRIGHT", 0, 0)
     end
     data.header:SetShown(layout.header)
-
-    local barTop = layout.bodyTop - BAR_H
-    data.barBg:ClearAllPoints()
-    data.barBg:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -barTop)
-    data.barBg:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -barTop)
-    data.barBg:Show()
+    data.barBg:SetShown(layout.header)
 
     if not layout.open then
+        RefreshZoneSection(data, layout)
         ResetZoneRows(data)
         data.body:Hide()
         return
     end
 
-    PopulateZoneRows(data)
+    PopulateZoneRows(data, layout.result)
     local body = data.body
     body:ClearAllPoints()
-    body:SetPoint("TOPLEFT", frame._content, "TOPLEFT", OUTER_PAD, -layout.bodyTop)
-    body:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -OUTER_PAD, -layout.bodyTop)
-    for index = 1, #body.visibleRares do
+    body:SetPoint("TOPLEFT", frame._content, "TOPLEFT", 0, -layout.bodyTop)
+    body:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", 0, -layout.bodyTop)
+    local rowsPerColumn = math.ceil(#layout.result.indices / cols)
+    for index in ipairs(layout.result.indices) do
         local hit = body.rowBtns[index]
         local col = (index - 1) % cols
         local row = math.floor((index - 1) / cols)
+        hit._stripe = row % 2 == 1
         hit:ClearAllPoints()
-        hit:SetPoint("TOPLEFT", body, "TOPLEFT", ROW_PAD + col * colW, -(row * rowHeight) - 5)
-        hit:SetWidth(colW - 5)
-        hit:SetHeight(rowHeight)
-        local label = body.nameLbls[index]
-        label:SetFont(ns.FONT_ROWS, fontSize, fontFlags)
-        label:SetHeight(rowHeight)
+        hit:SetPoint("TOPLEFT", body, "TOPLEFT", col * (colW + COLUMN_GAP), -row * rowHeight)
+        hit:SetWidth(colW)
+        hit:SetHeight(rowHeight - 1)
+        hit._lbl:SetFont(FONT_ROWS, fontSize, fontFlags)
+        hit._lbl:SetHeight(rowHeight - 1)
     end
     body:SetHeight(math.max(layout.bodyHeight, 1))
-    body:Show()
-    RefreshZoneSection(data)
+    body:SetShown(rowsPerColumn > 0)
+    RefreshZoneSection(data, layout)
 end
 
 RenderRaresViewport = function(frame)
@@ -1642,9 +1912,9 @@ RenderRaresViewport = function(frame)
             if not data then
                 data = table.remove(frame.zonePool) or CreateZoneSection(frame)
                 frame.zoneData[key] = data
-                LayoutZoneSection(frame, data, layout, true)
+                LayoutZoneSection(frame, data, layout)
             elseif data.layoutVersion ~= frame.zoneLayoutVersion then
-                LayoutZoneSection(frame, data, layout, false)
+                LayoutZoneSection(frame, data, layout)
             end
             data.layoutVersion = frame.zoneLayoutVersion
         end
@@ -1652,7 +1922,131 @@ RenderRaresViewport = function(frame)
     frame._renderInProgress = nil
 end
 
-LayoutRaresFrame = function(frame)
+local function LayoutRaresControls(frame, width, fontSize, db)
+    local fontFlags = GetFontFlags()
+    local titleBar, title = frame.titleBar, frame.titleText
+    local dropdown = frame.zoneDropdown
+    local innerWidth = width - OUTER_PAD * 2
+    local headerButtonsWidth = 58
+
+    title:SetFont(FONT_HEADERS, math.max(9, fontSize + 1), fontFlags)
+    local titleWidth = math.min(math.ceil(title:GetUnboundedStringWidth()) + 2, innerWidth - headerButtonsWidth)
+    local zoneWidth = innerWidth - headerButtonsWidth - titleWidth - 14
+    local separateZoneRow = zoneWidth < 130
+    local zoneRowHeight = separateZoneRow and ZONE_PICKER_H + CONTROL_GAP or 0
+    title:ClearAllPoints()
+    title:SetPoint("LEFT", titleBar, "LEFT", OUTER_PAD, 0)
+    title:SetWidth(titleWidth)
+    dropdown:ClearAllPoints()
+    local dropdownParent = separateZoneRow and frame.controls or titleBar
+    if dropdown:GetParent() ~= dropdownParent then dropdown:SetParent(dropdownParent) end
+    if separateZoneRow then
+        dropdown:SetPoint("TOPLEFT", frame.controls, "TOPLEFT", 0, 0)
+        dropdown:SetWidth(innerWidth)
+    else
+        dropdown:SetPoint("LEFT", title, "RIGHT", 7, 0)
+        dropdown:SetWidth(zoneWidth)
+    end
+    dropdown:ApplyFonts()
+
+    local showSearch = db.raresShowSearch ~= false
+    local showFilters = db.raresShowFilters ~= false
+    local showProgress = db.raresShowProgress ~= false
+    local progress = frame.progressRow
+    progress:SetShown(showProgress)
+    progress:ClearAllPoints()
+    progress:SetPoint("TOPLEFT", frame.controls, "TOPLEFT", 0, -zoneRowHeight)
+    progress:SetPoint("TOPRIGHT", frame.controls, "TOPRIGHT", 0, -zoneRowHeight)
+
+    local uiSize = math.max(9, math.min(frame.compact and 10 or 14, fontSize))
+    frame.controlFontSize = uiSize
+    frame.progressText:SetFont(FONT_ROWS, uiSize, fontFlags)
+    local searchSize = frame.compact and 9 or uiSize
+    frame.searchInput:SetFont(FONT_ROWS, searchSize, fontFlags)
+    frame.searchPlaceholder:SetFont(FONT_ROWS, searchSize, fontFlags)
+    frame.emptyText:SetFont(FONT_ROWS, uiSize, fontFlags)
+    if frame.searchInput:GetText() ~= searchText then frame.searchInput:SetText(searchText) end
+    frame.searchPlaceholder:SetShown(searchText == "")
+    frame.clearSearch:SetShown(searchText ~= "")
+    frame.RefreshSearchFocus()
+
+    local buttonWidths = frame.filterButtonWidths
+    local filterWidth, longestButton = 0, 0
+    for index, button in ipairs(frame.filterButtons) do
+        button.label:SetFont(FONT_ROWS, uiSize, fontFlags)
+        local buttonWidth = math.ceil(button.label:GetUnboundedStringWidth()) + 14
+        buttonWidths[index] = buttonWidth
+        filterWidth = filterWidth + buttonWidth
+        longestButton = math.max(longestButton, buttonWidth)
+    end
+    local useButtons = showFilters and innerWidth >= filterWidth + (showSearch and 126 or 0)
+    local filters, filterDropdown, searchBox = frame.filters, frame.filterDropdown, frame.searchBox
+    local toolbarOffset = zoneRowHeight + (showProgress and PROGRESS_H + CONTROL_GAP or 0)
+    local filterAnchor = showSearch and "TOPRIGHT" or "TOPLEFT"
+    local searchWidth = innerWidth
+
+    filters:SetShown(useButtons)
+    if useButtons then
+        filters:ClearAllPoints()
+        filters:SetPoint(filterAnchor, frame.controls, filterAnchor, 0, -toolbarOffset)
+        filters:SetWidth(filterWidth)
+        local offset = 0
+        for index, button in ipairs(frame.filterButtons) do
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", filters, "TOPLEFT", offset, 0)
+            button:SetWidth(buttonWidths[index])
+            offset = offset + buttonWidths[index]
+            RefreshRaresFilterButton(button)
+        end
+        searchWidth = innerWidth - filterWidth - CONTROL_GAP
+    end
+
+    if showFilters and not useButtons then
+        local dropdownWidth = showSearch and math.min(math.max(64, longestButton + 6), math.floor(innerWidth * 0.44))
+            or innerWidth
+        filterDropdown:ClearAllPoints()
+        filterDropdown:SetPoint(filterAnchor, frame.controls, filterAnchor, 0, -toolbarOffset)
+        filterDropdown:SetWidth(dropdownWidth)
+        filterDropdown:Update()
+        searchWidth = innerWidth - dropdownWidth - CONTROL_GAP
+    else
+        filterDropdown:Hide()
+    end
+
+    searchBox:SetShown(showSearch)
+    if showSearch then
+        searchBox:ClearAllPoints()
+        searchBox:SetPoint("TOPLEFT", frame.controls, "TOPLEFT", 0, -toolbarOffset)
+        searchBox:SetWidth(searchWidth)
+    end
+
+    local hasToolbar = showSearch or showFilters
+    local controlsHeight = toolbarOffset + (hasToolbar and CONTROL_H or -CONTROL_GAP)
+    frame.controls:SetHeight(math.max(1, controlsHeight))
+
+    local alpha = GetRaresAlpha()
+    local theme = ns.GetInterfaceTheme()
+    local r, g, b = 0.055, 0.10, 0.14
+    if theme then r, g, b = unpack(theme.contentTint) end
+    frame.progressBar:SetBackdropColor(r, g, b, 0.93 * alpha)
+    if theme then
+        r, g, b = unpack(theme.contentBorder)
+    else
+        r, g, b = 0.15, 0.29, 0.34
+    end
+    frame.progressBar:SetBackdropBorderColor(r, g, b, alpha)
+
+    local zone = #frame.visibleZones == 1 and frame.visibleZones[1]
+    local color = zone and db.raresColors and db.raresColors[zone.key]
+    if color then
+        r, g, b = unpack(color)
+    else
+        r, g, b = GetRaresAccent()
+    end
+    frame.progressBar:SetStatusBarColor(r, g, b, alpha)
+end
+
+LayoutRaresFrame = function(frame, resultsReady, resizeWidth, resizeHeight)
     if not frame or not frame._content then return end
     MR._raresWindowLayoutCount = (MR._raresWindowLayoutCount or 0) + 1
     if MR.NoteRefreshSource then MR:NoteRefreshSource("Rares:Layout", true) end
@@ -1660,38 +2054,64 @@ LayoutRaresFrame = function(frame)
     frame._layoutInProgress = true
     frame.zoneLayoutVersion = (frame.zoneLayoutVersion or 0) + 1
     local db = MR.db and MR.db.profile or {}
-    local width = db.raresWidth or DEFAULT_W
-    local cols = width >= 220 and COLS or 1
-    local rowHeight = GetRowH()
-    local yOff = 2
-    local showHeaders = #frame.visibleZones ~= 1
+    local width = resizeWidth or math.max(MIN_W, db.raresWidth or DEFAULT_W)
+    local fontSize = db.raresFontSize or DEFAULT_FONT_SIZE
+    local compact = width < COMPACT_W
+    local cols = GetColumnCount(width, fontSize)
+    local rowHeight = math.max(compact and 18 or 20, fontSize + (compact and 6 or 9))
+    local yOff = 1
+    local showHeaders = GetSelectedZoneOption() == "all" and #frame.visibleZones > 1
+    local filtering = IsFilteringRares(db)
+    local collapseState = filtering and frame.filterCollapsed or collapsed
     local layouts, byKey = frame.zoneLayouts, frame.zoneLayoutsByKey
+    local layoutCount = 0
     wipe(byKey)
 
     frame:SetWidth(width)
-    frame._content:SetWidth(width - 8)
-    frame.titleText:SetFont(ns.FONT_HEADERS, math.max(9, (db.raresFontSize or 9) + 1), GetFontFlags())
+    frame._content:SetWidth(width - SCROLL_INSET)
+    frame.columns = cols
+    frame.compact = compact
+    frame.rowHeight = rowHeight
+    LayoutRaresControls(frame, width, fontSize, db)
+    if not resultsReady then UpdateRareResults(frame) end
 
-    for index, zone in ipairs(frame.visibleZones) do
-        local layout = layouts[index] or {}
-        layout.zone = zone
-        layout.top = yOff
-        layout.header = showHeaders
-        layout.open = not (showHeaders and collapsed[zone.key])
-        layout.visibleCount = layout.open and CountVisibleRares(db, zone) or 0
-        layout.bodyTop = yOff + (showHeaders and ZONE_HDR_H or 0) + BAR_H
-        layout.bodyHeight = layout.visibleCount > 0 and (math.ceil(layout.visibleCount / cols) * rowHeight + 10) or 0
-        yOff = layout.bodyTop + layout.bodyHeight + 4
-        layout.bottom = yOff
-        layouts[index], byKey[zone.key] = layout, layout
+    for _, result in ipairs(frame.zoneResults) do
+        if not filtering or #result.indices > 0 then
+            local zone = result.zone
+            layoutCount = layoutCount + 1
+            local layout = layouts[layoutCount] or {}
+            layout.zone = zone
+            layout.result = result
+            layout.top = yOff
+            layout.header = showHeaders
+            layout.open = not (showHeaders and collapseState[zone.key])
+            layout.bodyTop = yOff + (showHeaders and ZONE_HDR_H + BAR_H + 3 or 0)
+            layout.bodyHeight = layout.open and math.ceil(#result.indices / cols) * rowHeight or 0
+            yOff = layout.bodyTop + layout.bodyHeight + 4
+            layout.bottom = yOff
+            layouts[layoutCount], byKey[zone.key] = layout, layout
+        end
     end
-    for index = #layouts, #frame.visibleZones + 1, -1 do layouts[index] = nil end
+    for index = #layouts, layoutCount + 1, -1 do layouts[index] = nil end
 
-    frame._content:SetHeight(math.max(yOff, 1))
+    local empty = frame.matchCount == 0
+    frame.emptyText:SetShown(empty)
+    if empty then
+        frame.emptyText:SetText(#frame.visibleZones == 0 and L["Rares_NoZone"] or L["Rares_NoMatches"])
+        frame.emptyText:ClearAllPoints()
+        frame.emptyText:SetPoint("TOPLEFT", frame._content, "TOPLEFT", 3, -yOff - 6)
+        frame.emptyText:SetPoint("TOPRIGHT", frame._content, "TOPRIGHT", -3, -yOff - 6)
+        yOff = yOff + math.max(40, frame.emptyText:GetStringHeight() + 16)
+    end
+
+    frame._content:SetHeight(yOff)
+    local chromeHeight = TITLE_H + frame.controls:GetHeight() + 19
+    local requestedHeight = math.max(chromeHeight + rowHeight, resizeHeight or db.raresHeight or DEFAULT_H)
+    frame.expandedHeight = resizeHeight and requestedHeight or math.min(requestedHeight, chromeHeight + yOff)
     if not db.raresMinimized then
-        local naturalH = TITLE_H + 1 + math.max(yOff, 1) + 6
-        frame:SetHeight(math.min(db.raresHeight or DEFAULT_H, naturalH))
+        frame:SetHeight(frame.expandedHeight)
     end
+    RefreshRaresProgress(frame)
     if frame.UpdateScrollBar then frame.UpdateScrollBar() end
     frame._layoutInProgress = nil
     RenderRaresViewport(frame)
@@ -1788,9 +2208,10 @@ function MR:OnRaresZoneChanged()
     if not raresFrame or not raresFrame:IsShown() then return end
     local newKey = GetCurrentZoneKey()
     local db = MR.db and MR.db.profile or {}
-    if not db.raresShowAllZones and newKey == lastZoneKey then return end
+    if selectedZoneKey or (not db.raresShowAllZones and newKey == lastZoneKey) then return end
     if db.raresShowAllZones and lastVisibleZoneMode == "all" then
         lastZoneKey = newKey
+        raresFrame.zoneDropdown:Update()
         return
     end
     lastZoneKey = newKey
