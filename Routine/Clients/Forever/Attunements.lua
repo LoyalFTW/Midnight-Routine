@@ -233,7 +233,7 @@ function ns.Forever.RegisterAttunements(L)
                 local status = done and "Done" or active and "Active" or levelLocked and "Level" or locked and "Locked" or "Ready"
                 local statusText = status == "Level" and string.format(L["Forever_AttunementShortLevel"], required)
                     or L["Forever_Attunement" .. status]
-                local title = preset.item and L[preset.label] or MR:GetQuestName(id, "#" .. id)
+                local title = preset.item and L[preset.label] or MR:GetQuestName(id, L["Forever_AttunementQuest_" .. id])
                 local function GetWaypoint()
                     if not canNavigate then return end
                     if active then

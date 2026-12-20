@@ -60,7 +60,6 @@ function ns.Forever.RegisterDungeonReals(L)
         labelColor = "#e5ba62",
         defaultOpen = true,
         resetType = "daily",
-        minLevel = 52,
         rows = rows,
     })
 end
