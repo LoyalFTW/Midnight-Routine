@@ -6,5 +6,6 @@
     <Script file="Rares.lua"/>
     <Script file="Attunements.lua"/>
     <Script file="InDemand.lua"/>
+    <Script file="DungeonReals.lua"/>
     <Script file="Bootstrap.lua"/>
 </Ui>

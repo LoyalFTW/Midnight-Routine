@@ -15,6 +15,7 @@ tracking.installers["ForeverBootstrap"] = function(owner, context)
     ns.Forever.RegisterAttunements(L)
 
     ns.Forever.RegisterInDemand(L)
+    ns.Forever.RegisterDungeonReals(L)
 
     function MR:OnForeverProgressChanged()
         self:RequestScan(0.2)
