@@ -3,24 +3,10 @@ local RoutineData = ns.RoutineData
 if not RoutineData then return end
 local L = LibStub("AceLocale-3.0"):GetLocale("RoutineData")
 
-local function CountTab(tab)
-    local counts = {}
-    for _, item in pairs(tab and tab.items or {}) do
-        if type(item) == "table" and item.id then
-            counts[item.id] = (counts[item.id] or 0) + (tonumber(item.count) or 1)
-        end
-    end
-    return counts
-end
+local CountTab = ns.Inventory.CountTab
 
 local function CountTabs(snapshot)
-    local combined = {}
-    for _, tab in pairs(snapshot and snapshot.tabs or {}) do
-        for itemID, count in pairs(CountTab(tab)) do
-            combined[itemID] = (combined[itemID] or 0) + count
-        end
-    end
-    return combined
+    return ns.Inventory.CountTabs(snapshot and snapshot.tabs)
 end
 
 local function ImportCharacterSnapshots(legacy, field, snapshots)

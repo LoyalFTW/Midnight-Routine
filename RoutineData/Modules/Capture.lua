@@ -1,15 +1,13 @@
 local _, ns = ...
 local RoutineData = ns.RoutineData
 if not RoutineData then return end
+local Inventory = ns.Inventory
+local Now = Inventory.Now
+local CountTab = Inventory.CountTab
 
 local CAPTURE_DEBOUNCE = 0.5
 local INVENTORY_CAPTURE_INTERVAL = 0.12
 local GUILD_TAB_SLOTS = 98
-local MAIL_ATTACHMENTS = 16
-
-local function Now()
-    return (GetServerTime and GetServerTime()) or time()
-end
 
 local function IsEventValid(event)
     return not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid(event)
@@ -60,24 +58,6 @@ end
 
 local function AddTab(tabs, tab)
     if tab then tabs[#tabs + 1] = tab end
-end
-
-local function CountTab(tab, counts)
-    counts = counts or {}
-    for _, item in pairs(tab and tab.items or {}) do
-        if type(item) == "table" and item.id then
-            counts[item.id] = (counts[item.id] or 0) + (tonumber(item.count) or 1)
-        end
-    end
-    return counts
-end
-
-local function CountTabs(tabs)
-    local combined = {}
-    for _, tab in pairs(tabs) do
-        CountTab(tab, combined)
-    end
-    return combined
 end
 
 local bagContainers, bagSnapshot, dirtyBags
@@ -164,42 +144,6 @@ local function CollectWarbandBank(probeEmptySlots)
         if not ok or (reason ~= nil and reason ~= (Enum.BankLockedReason and Enum.BankLockedReason.None or 0)) then return nil end
     end
     return CollectPurchasedBank(Enum.BankType.Account, probeEmptySlots)
-end
-
-local function CollectMail(now)
-    if not (GetInboxNumItems and GetInboxHeaderInfo and GetInboxItem) then return nil end
-    local tab = { name = INBOX or "Inbox", items = {} }
-    local slot = 0
-    local numItems, totalItems = GetInboxNumItems()
-    if type(numItems) ~= "number" or (numItems == 0 and (totalItems or 0) > 0) then return nil end
-    for index = 1, numItems do
-        local _, _, sender, subject, _, _, daysLeft, itemCount = GetInboxHeaderInfo(index)
-        if sender == nil and subject == nil then return nil end
-        itemCount = tonumber(itemCount) or 0
-        if itemCount > 0 then
-            local expiresAt = type(daysLeft) == "number" and now + daysLeft * 86400 or nil
-            local firstSlot = slot
-            for attachment = 1, ATTACHMENTS_MAX_RECEIVE or MAIL_ATTACHMENTS do
-                local name, itemID, texture, count, quality = GetInboxItem(index, attachment)
-                if itemID then
-                    local link = GetInboxItemLink and GetInboxItemLink(index, attachment)
-                    slot = slot + 1
-                    tab.items[slot] = {
-                        id = itemID,
-                        link = link,
-                        name = name or (link and link:match("%[(.-)%]")),
-                        icon = texture,
-                        count = tonumber(count) or 1,
-                        quality = quality,
-                        expiresAt = expiresAt,
-                    }
-                end
-            end
-            if slot - firstSlot < itemCount then return nil end
-        end
-    end
-    tab.slots = slot
-    return tab
 end
 
 local function LastEquippedSlot()
@@ -348,25 +292,17 @@ function RoutineData:CaptureBags(useDirtyBags)
     if not tabs then return end
     local now = Now()
     local record = self:GetCharacterRecord(charKey, true)
-    record.bags = CountBags(tabs)
     record.classFile = select(2, UnitClass("player")) or record.classFile
-    record.updatedAt.bags = now
     local snapshot = { tabs = tabs, updatedAt = now }
-    self.db.snapshots.bags[charKey] = snapshot
     bagContainers, bagSnapshot = containers, snapshot
-    self:Fire("ItemsUpdated", charKey, "bags")
+    Inventory.StoreCharacterSnapshot(charKey, "bags", snapshot, CountBags(tabs))
 end
 
 function RoutineData:CaptureCharacterBank(probeEmptySlots)
     local charKey = self:GetCurrentCharacterKey()
     local tabs = CollectCharacterBank(probeEmptySlots)
     if not charKey or not tabs then return end
-    local now = Now()
-    local record = self:GetCharacterRecord(charKey, true)
-    record.bank = CountTabs(tabs)
-    record.updatedAt.bank = now
-    self.db.snapshots.characters[charKey] = { tabs = tabs, updatedAt = now }
-    self:Fire("ItemsUpdated", charKey, "bank")
+    Inventory.StoreCharacterSnapshot(charKey, "bank", { tabs = tabs, updatedAt = Now() })
 end
 
 function RoutineData:CaptureWarbandBank(probeEmptySlots)
@@ -382,28 +318,11 @@ function RoutineData:CaptureWarbandBank(probeEmptySlots)
     self:Fire("ItemsUpdated", nil, "warband")
 end
 
-function RoutineData:CaptureMail()
-    local charKey = self:GetCurrentCharacterKey()
-    local now = Now()
-    local tab = CollectMail(now)
-    if not charKey or not tab then return end
-    local record = self:GetCharacterRecord(charKey, true)
-    record.mail = CountTab(tab)
-    record.updatedAt.mail = now
-    self.db.snapshots.mail[charKey] = { tabs = { tab }, updatedAt = now }
-    self:Fire("ItemsUpdated", charKey, "mail")
-end
-
 function RoutineData:CaptureEquipped()
     local charKey = self:GetCurrentCharacterKey()
     local tab = CollectEquipped()
     if not charKey or not tab then return end
-    local now = Now()
-    local record = self:GetCharacterRecord(charKey, true)
-    record.equipped = CountTab(tab)
-    record.updatedAt.equipped = now
-    self.db.snapshots.equipped[charKey] = { tabs = { tab }, updatedAt = now }
-    self:Fire("ItemsUpdated", charKey, "equipped")
+    Inventory.StoreCharacterSnapshot(charKey, "equipped", { tabs = { tab }, updatedAt = Now() })
 end
 
 function RoutineData:RefreshCharacterGuild()
@@ -565,9 +484,7 @@ function RoutineData:CaptureAuctions()
         complete = CollectLegacyAuctions(tab, now)
     end
     if not complete then return end
-    self:GetCharacterRecord(charKey, true)
-    self.db.snapshots.auctions[charKey] = { tabs = { tab }, updatedAt = now }
-    self:Fire("ItemsUpdated", charKey, "auctions")
+    Inventory.StoreCharacterSnapshot(charKey, "auctions", { tabs = { tab }, updatedAt = now })
 end
 
 local state = {}
@@ -735,15 +652,6 @@ local handlers = {
     end,
     BANK_TABS_CHANGED = QueueBankUpdate,
     BANK_TAB_SETTINGS_UPDATED = QueueBankUpdate,
-    MAIL_SHOW = function()
-        state.mailOpen = state.mailOpen or {}
-    end,
-    MAIL_CLOSED = function()
-        state.mailOpen = nil
-    end,
-    MAIL_INBOX_UPDATE = function()
-        Debounced("mail", RoutineData.CaptureMail, "mailOpen")
-    end,
     GUILDBANKFRAME_OPENED = function()
         OpenGuildBank()
     end,

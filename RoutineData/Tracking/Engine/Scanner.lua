@@ -204,12 +204,12 @@ tracking.installers.Scanner = function(MR, context)
                     if not IsCompleted(qid) then
                         break
                     end
-                    done = done + 1
+                    done = done + (row.questWeights and row.questWeights[qid] or 1)
                 end
             else
                 for _, qid in ipairs(row.questIds) do
                     if IsCompleted(qid) then
-                        done = done + 1
+                        done = done + (row.questWeights and row.questWeights[qid] or 1)
                     end
                 end
             end

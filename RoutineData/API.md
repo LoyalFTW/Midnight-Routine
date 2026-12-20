@@ -53,6 +53,8 @@ The initial read also supports older RoutineData releases if your addon loads af
 
 Saved quantities reflect the last time a source was captured. Visiting a character's bank or mailbox can fill in missing data for that source.
 
+Confirmed item mail sent or returned to a known character updates that character's saved mailbox immediately. A mail snapshot's `updatedAt` includes these changes, while `capturedAt` records the last complete inbox scan. `complete` is true when a complete inbox has been captured. Older snapshots may lack these fields. A subsequent complete inbox scan replaces the saved attachments, and expired attachments are excluded from inventory queries.
+
 ## Rares
 
 `GetRareCatalog()` returns a list of bundled rare entries for the client. It is available as soon as RoutineData loads. Each entry has a `name` and a `locations` list. Each location contains a `mapID` and may include `x` and `y` on a 0–100 scale. An empty list means the location is unknown. `npcID` is included where known. Multiple entries can share an NPC ID.

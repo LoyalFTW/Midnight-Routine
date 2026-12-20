@@ -2,6 +2,7 @@
     <Script file="Bootstrap.lua"/>
     <Script file="Helpers.lua"/>
     <Include file="Forever/Locations/Locations.xml"/>
+    <Script file="Forever/DungeonReals.lua"/>
     <Script file="Engine/Professions.lua"/>
     <Script file="Engine/Scanner.lua"/>
     <Script file="Engine/Resets.lua"/>
