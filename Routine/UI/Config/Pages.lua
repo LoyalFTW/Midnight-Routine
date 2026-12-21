@@ -106,6 +106,7 @@ function MR:SetCharacterWindowLayout(enabled)
     if self.RebuildGatheringLocationsFrame then
         self:RebuildGatheringLocationsFrame()
     end
+    ns.RefreshManagedResizeGrips()
 end
 
 function MR:PopulateConfigFrame(f)
@@ -359,6 +360,7 @@ function MR:PopulateConfigFrame(f)
             function(v)
                 MR.db.profile.locked = v
                 if MR.frame then MR.frame:SetMovable(not v) end
+                ns.RefreshManagedResizeGrips()
             end)
         Checkbox(L["Config_AutoHidePanelHeaders"],
             function() return MR.db.profile.autoHidePanelHeaders end,

@@ -1562,6 +1562,7 @@ do
         ns.CloseButton(header, function() options:Hide() end)
         local y = ns.OptionsCheckbox(options, -35, L["Config_LockPosition"], IsReminderLocked, function(value)
             MR:SetWindowLayoutValue("cityReminderLocked", value and true or false)
+            ns.RefreshManagedResizeGrips()
         end, nil, nil, nil, 8, nil, 12)
         ns.OptionsBtn(options, y - 8, L["CustomTasks_CityReminderResetWindow"], function()
             MR:SetWindowLayoutValue("cityReminderPos", { point = "CENTER", relPoint = "CENTER", x = 0, y = 140 })
@@ -1645,6 +1646,7 @@ do
             grip:SetScript("OnMouseUp", function(_, button)
                 if button == "LeftButton" then FinishResize() end
             end)
+            grip:SetScript("OnHide", FinishResize)
             dialog:HookScript("OnHide", function()
                 FinishMove()
                 FinishResize()

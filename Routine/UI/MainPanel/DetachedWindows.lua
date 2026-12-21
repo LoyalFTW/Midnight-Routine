@@ -78,23 +78,8 @@ function MR:EnsureDetachedFrame(mod)
         wheelStep = 24,
     })
 
-    local dragger = CreateFrame("Frame", nil, title)
-    dragger:SetSize(12, 12)
-    dragger:SetPoint("BOTTOMRIGHT", title, "BOTTOMRIGHT", -1, 1)
-    dragger:SetFrameLevel(title:GetFrameLevel() + 10)
-    dragger:EnableMouse(true)
-
-    local dTex = dragger:CreateTexture(nil, "OVERLAY")
-    dTex:SetAllPoints()
-    dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-
-    dragger:SetScript("OnEnter", function()
-        if not MR.db.profile.locked then
-            dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-        end
-    end)
-    dragger:SetScript("OnLeave", function()
-        dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    local dragger = ns.CreateManagedResizeGrip(title, false, function()
+        return MR.db.profile.locked
     end)
 
     local dragStartW, dragStartH, dragStartX, dragStartY
@@ -138,6 +123,10 @@ function MR:EnsureDetachedFrame(mod)
             MR:SetDetachedModuleSize(mod.key, newW, newH)
             MR:RefreshUI()
         end
+    end)
+    dragger:SetScript("OnHide", function()
+        dragger._dragging = false
+        dragger:SetScript("OnUpdate", nil)
     end)
 
     frame = title

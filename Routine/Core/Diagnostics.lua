@@ -542,10 +542,12 @@ SlashCmdList["MIDROUTE"] = function(msg)
     elseif msg == "lock" then
         MR.db.profile.locked = true
         if MR.frame then MR.frame:SetMovable(false) end
+        ns.RefreshManagedResizeGrips()
         print(L["Frame_Locked"])
     elseif msg == "unlock" then
         MR.db.profile.locked = false
         if MR.frame then MR.frame:SetMovable(true) end
+        ns.RefreshManagedResizeGrips()
         print(L["Frame_Unlocked"])
     elseif msg == "hide" then
         MR:HideMainPanel(true)

@@ -112,7 +112,7 @@ local function WBApplyConcentrationTrackerLayout(frame)
     if frame.summary then frame.summary:SetShown(not minimized and not WBIsConcentrationTrackerCompact()) end
     if frame.scroll then frame.scroll:SetShown(not minimized) end
     if frame.scrollTrack then frame.scrollTrack:SetShown(not minimized) end
-    if frame.dragger then frame.dragger:SetShown(not minimized) end
+    if frame.dragger then frame.dragger:SetResizeAvailable(not minimized) end
     if minimized then
         WBHideConcentrationTrackerOptions(frame)
     end
@@ -197,22 +197,8 @@ function MR:ToggleConcentrationTracker()
         emptyLabel:SetTextColor(0.68, 0.74, 0.84)
         emptyLabel:Hide()
 
-        local dragger = CreateFrame("Frame", nil, frame)
-        dragger:SetSize(12, 12)
-        dragger:SetFrameLevel(frame:GetFrameLevel() + 10)
-        dragger:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
-        dragger:EnableMouse(true)
-        local dTex = dragger:CreateTexture(nil, "OVERLAY")
-        dTex:SetAllPoints()
-        dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-
-        dragger:SetScript("OnEnter", function()
-            if not (MR.db and MR.db.profile and MR.db.profile.locked) then
-                dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-            end
-        end)
-        dragger:SetScript("OnLeave", function()
-            dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+        local dragger = ns.CreateManagedResizeGrip(frame, false, function()
+            return MR.db and MR.db.profile and MR.db.profile.locked
         end)
 
         local dragStartW, dragStartH, dragStartX, dragStartY

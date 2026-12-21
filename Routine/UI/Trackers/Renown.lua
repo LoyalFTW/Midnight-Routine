@@ -301,7 +301,7 @@ local function AddReputationResizeGrip(frame)
         return MR.db.profile.renownLocked
     end)
     frame._dragger = grip
-    grip:Hide()
+    grip:SetResizeAvailable(false)
 
     local startX, startY, startWidth, startHeight, startPreference
     local function FinishResize()
@@ -781,7 +781,7 @@ local function BuildRenownFrame()
         if minBtn.RefreshLabel then minBtn:RefreshLabel() end
         if isMin and f.reputationScroll then
             f.reputationScroll:Hide()
-            f._dragger:Hide()
+            f._dragger:SetResizeAvailable(false)
         end
 
         for _, row in pairs(f.factionRows) do
@@ -849,7 +849,7 @@ RefreshRenownFrame = function(onHeightFinished)
     if minimized then
         if scroll then
             scroll:Hide()
-            renownFrame._dragger:Hide()
+            renownFrame._dragger:SetResizeAvailable(false)
         end
         for _, row in pairs(renownFrame.factionRows) do
             if row.rowFrame then
@@ -1044,7 +1044,7 @@ RefreshRenownFrame = function(onHeightFinished)
         content:SetSize(renownFrame:GetWidth() - 2 * pad, math.max(1, bodyH))
         local function UpdateReputationScroll(frame)
             scroll:SetShown(viewH > 0)
-            frame._dragger:Show()
+            frame._dragger:SetResizeAvailable(true)
             if startAtBottom and bodyH > viewH then
                 scroll:SetVerticalScroll(bodyH - viewH)
             end
@@ -1274,6 +1274,7 @@ PopulateRenownConfig = function(f)
             function(v)
                 db.renownLocked = v
                 if renownFrame then renownFrame:SetMovable(not v) end
+                ns.RefreshManagedResizeGrips()
             end)
         Check(L["Config_ShowRepNumbers"],
             function() return db.renownShowRep ~= false end,

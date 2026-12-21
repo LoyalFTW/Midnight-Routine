@@ -1118,14 +1118,14 @@ BuildRaresFrame = function()
             if f._scroll      then f._scroll:Hide()   end
             if f._track       then f._track:Hide()    end
             if f._thumb       then f._thumb:Hide()    end
-            if f._dragger     then f._dragger:Hide()   end
+            if f._dragger     then f._dragger:SetResizeAvailable(false)   end
             SyncManagedFramePos(f, "raresPos", headerBottom and "bottom" or "top")
             ApplyFrameHeight(f, TITLE_H)
         else
             SyncManagedFramePos(f, "raresPos", headerBottom and "bottom" or "top")
             if f._scroll  then f._scroll:Show()  end
             if f._track   then f._track:Show()   end
-            if f._dragger then f._dragger:Show()  end
+            if f._dragger then f._dragger:SetResizeAvailable(true)  end
             ApplyFrameHeight(f, f.expandedHeight or DEFAULT_H)
             if f.UpdateScrollBar then f.UpdateScrollBar() end
         end
@@ -1182,24 +1182,10 @@ BuildRaresFrame = function()
     scroll:HookScript("OnShow", function() RenderRaresViewport(f) end)
     content:SetHeight(1)
 
-    local dragger = CreateFrame("Frame", nil, f)
-    dragger:SetSize(12, 12)
-    dragger:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
-    dragger:SetFrameLevel(f:GetFrameLevel() + 10)
-    dragger:EnableMouse(true)
+    local dragger = ns.CreateManagedResizeGrip(f, false, function()
+        return db.raresLocked
+    end)
     f._dragger = dragger
-
-    local dTex = dragger:CreateTexture(nil, "OVERLAY")
-    dTex:SetAllPoints()
-    dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-    dragger:SetScript("OnEnter", function()
-        if not db.raresLocked then
-            dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-        end
-    end)
-    dragger:SetScript("OnLeave", function()
-        dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-    end)
 
     local dragStartW, dragStartH, dragStartX, dragStartY
     local function UpdateRaresResize()
@@ -1252,7 +1238,7 @@ BuildRaresFrame = function()
         scroll:Hide()
         track:Hide()
         thumb:Hide()
-        dragger:Hide()
+        dragger:SetResizeAvailable(false)
         f:SetHeight(TITLE_H)
     end
 
@@ -1486,6 +1472,7 @@ PopulateRaresConfig = function(f)
             function(v)
                 db.raresLocked = v
                 if raresFrame then raresFrame:SetMovable(not v) end
+                ns.RefreshManagedResizeGrips()
             end)
         Check(L["Config_ShimmerAnim"],
             function() return db.raresShimmer ~= false end,

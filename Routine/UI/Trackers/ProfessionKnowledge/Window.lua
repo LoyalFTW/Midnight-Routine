@@ -320,7 +320,7 @@ local function BuildGatheringLocationsFrame(isRetry)
             SyncManagedFramePos(frame, "gatheringLocPos", headerBottom and "bottom" or "top")
             if frame._scroll then frame._scroll:Hide() end
             if frame._scrollTrack then frame._scrollTrack:Hide() end
-            if frame._dragger then frame._dragger:Hide() end
+            if frame._dragger then frame._dragger:SetResizeAvailable(false) end
             if frame._gatheringHeaderGlow then frame._gatheringHeaderGlow:Hide() end
             frame._mrAnimTick = nil
             frame:SetScript("OnUpdate", nil)
@@ -329,7 +329,7 @@ local function BuildGatheringLocationsFrame(isRetry)
             SyncManagedFramePos(frame, "gatheringLocPos", headerBottom and "bottom" or "top")
             if frame._scroll then frame._scroll:Show() end
             if frame._scrollTrack then frame._scrollTrack:Show() end
-            if frame._dragger then frame._dragger:Show() end
+            if frame._dragger then frame._dragger:SetResizeAvailable(true) end
             if frame._gatheringHeaderGlow then
                 frame._gatheringHeaderGlow:SetHeight(64)
                 frame._gatheringHeaderGlow:Show()

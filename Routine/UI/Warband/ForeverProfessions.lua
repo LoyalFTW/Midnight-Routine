@@ -419,7 +419,7 @@ local function ApplyProfessionTrackerLayout(frame)
     MR:SetPanelHeaderHeight(frame.titleBar, headerHeight)
     frame.minBtn._iconObj:SetText(minimized and "+" or "-")
     frame.summary:SetShown(not minimized and not compact)
-    frame.dragger:SetShown(not minimized)
+    frame.dragger:SetResizeAvailable(not minimized)
     if minimized then
         frame.body:Hide()
         frame:SetHeight(headerHeight)

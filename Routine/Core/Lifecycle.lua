@@ -790,6 +790,7 @@ function MR:ResetAllSettings()
         self:RefreshUI()
     end
 
+    ns.RefreshManagedResizeGrips()
     self:RequestScan(0.05)
 end
 

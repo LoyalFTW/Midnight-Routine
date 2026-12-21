@@ -421,7 +421,7 @@ local function ApplyMainFrameLayout(frame, preserveScreenPosition, headerOnly)
 
     if dragger then
         dragger:ClearAllPoints()
-        dragger:SetShown(not minimized and not combatDisabled)
+        dragger:SetResizeAvailable(not minimized and not combatDisabled)
         if headerBottom then
             dragger:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -1, -1)
         else
@@ -512,7 +512,7 @@ local function SetMainFrameChromeVisible(visible)
         MR._characterBar:SetShown(visible and GetActiveCharacterBarHeight() > 0)
     end
     if MR._dragger then
-        MR._dragger:SetShown(visible and not (MR.db and MR.db.profile and MR.db.profile.minimized))
+        MR._dragger:SetResizeAvailable(visible and not (MR.db and MR.db.profile and MR.db.profile.minimized))
     end
 end
 
@@ -688,7 +688,7 @@ function MR:BuildUI()
         local useAnimation = IsAnimatedMinimizeEnabled()
         ApplyMainFrameLayout(f, true)
         if collapsed then
-            if MR._dragger then MR._dragger:Hide() end
+            if MR._dragger then MR._dragger:SetResizeAvailable(false) end
         else
             SetMainFrameChromeVisible(true)
         end
@@ -1040,22 +1040,8 @@ function MR:BuildUI()
     self.widgets         = {}
     self.sectionRegistry = {}
 
-    local dragger = CreateFrame("Frame", nil, f)
-    dragger:SetSize(12, 12)
-    dragger:SetFrameLevel(f:GetFrameLevel() + 10)
-    dragger:EnableMouse(true)
-
-    local dTex = dragger:CreateTexture(nil, "OVERLAY")
-    dTex:SetAllPoints()
-    dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
-
-    dragger:SetScript("OnEnter", function()
-        if not MR.db.profile.locked then
-            dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
-        end
-    end)
-    dragger:SetScript("OnLeave", function()
-        dTex:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+    local dragger = ns.CreateManagedResizeGrip(f, false, function()
+        return MR.db.profile.locked
     end)
 
     local dragStartW, dragStartH, dragStartX, dragStartY

@@ -1298,6 +1298,14 @@ function ns.StyledFrame(parent, name, strata, level)
     return frame
 end
 
+local managedResizeGrips = setmetatable({}, { __mode = "k" })
+
+function ns.RefreshManagedResizeGrips()
+    for grip in pairs(managedResizeGrips) do
+        grip:SetResizeAvailable(grip.resizeAvailable)
+    end
+end
+
 function ns.CreateManagedResizeGrip(frame, headerBottom, isLocked)
     local grip = CreateFrame("Frame", nil, frame)
     local corner = headerBottom and "TOPRIGHT" or "BOTTOMRIGHT"
@@ -1317,6 +1325,18 @@ function ns.CreateManagedResizeGrip(frame, headerBottom, isLocked)
     grip:SetScript("OnLeave", function()
         texture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     end)
+
+    function grip:SetResizeAvailable(available)
+        self.resizeAvailable = available
+        local shown = available and not isLocked()
+        if not shown and self:IsShown() then
+            texture:SetTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
+        end
+        self:SetShown(shown)
+    end
+
+    managedResizeGrips[grip] = true
+    grip:SetResizeAvailable(true)
     return grip
 end
 

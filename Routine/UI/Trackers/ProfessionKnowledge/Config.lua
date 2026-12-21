@@ -213,6 +213,7 @@ PopulateGatheringConfig = function(frame)
             db.gatheringLocked = value
             local locationsFrame = PK.GetLocationsFrame()
             if locationsFrame then locationsFrame:SetMovable(not value) end
+            ns.RefreshManagedResizeGrips()
         end)
         Check(L["Config_HideWhenCompleted"], function() return db.gatheringHideCompleted end, function(value)
             db.gatheringHideCompleted = value
