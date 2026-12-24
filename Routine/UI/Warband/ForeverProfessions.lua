@@ -149,16 +149,7 @@ local function LayoutRow(widget, compact, overview)
     Warband.WBLayoutTrackerBar(widget, widget.cooldownBar, compact, overview)
 end
 
-local function RenderRow(widget, row, compact, overview, barWidth)
-    LayoutRow(widget, compact, overview)
-    local previous = widget._entry
-    if previous and (previous.character.key ~= row.character.key or previous.definition.id ~= row.definition.id) then
-        ns.HideOwnedTooltip(widget)
-    end
-    widget._entry = row
-    widget.name:SetText(ns.Forever.ProfessionCooldownName(row.definition))
-
-    local remaining = row.remaining
+local function RenderCooldown(widget, remaining, duration)
     local status = L["Forever_Cooldown_Unknown"]
     local fraction = 0
     local r, g, b = 0.65, 0.73, 0.79
@@ -170,15 +161,47 @@ local function RenderRow(widget, row, compact, overview, barWidth)
         status = remaining < 60 and string.format(L["Forever_Cooldown_Seconds"], math.ceil(remaining))
             or Warband.WBFormatDurationShort(remaining)
         r, g, b = 1.00, 0.76, 0.28
-        if type(row.duration) == "number" and row.duration > 0 then
-            fraction = math.max(0, 1 - remaining / row.duration)
+        if type(duration) == "number" and duration > 0 then
+            fraction = math.max(0, 1 - remaining / duration)
         end
     end
     widget.cooldown:SetText(status)
     widget.cooldown:SetTextColor(r, g, b)
     widget.cooldownFill:SetColorTexture(r, g, b, 0.88)
-    widget.cooldownFill:SetWidth(math.max(1, barWidth * fraction))
+    widget.cooldownFill:SetWidth(math.max(1, widget.cooldownBarWidth * fraction))
     widget.cooldownFill:SetShown(fraction > 0)
+end
+
+local function RenderRow(widget, row, compact, overview, barWidth)
+    LayoutRow(widget, compact, overview)
+    local previous = widget._entry
+    if previous and (previous.character.key ~= row.character.key or previous.definition.id ~= row.definition.id) then
+        ns.HideOwnedTooltip(widget)
+    end
+    widget._entry = row
+    widget.cooldownBarWidth = barWidth
+    widget.name:SetText(ns.Forever.ProfessionCooldownName(row.definition))
+    RenderCooldown(widget, row.remaining, row.duration)
+end
+
+local function UpdateProfessionCooldowns(frame)
+    local pane = frame.professionPane
+    local now = GetServerTime()
+    for index = 1, pane.rowCount do
+        local widget = pane.rows[index]
+        local row = widget._entry
+        if row.readyAt then
+            local remaining = math.max(0, row.readyAt - now)
+            if (remaining == 0) ~= (row.remaining == 0) then
+                MR:RefreshForeverProfessionPane(frame)
+                return
+            end
+            if remaining ~= row.remaining then
+                row.remaining = remaining
+                RenderCooldown(widget, remaining, row.duration)
+            end
+        end
+    end
 end
 
 local function PositionProfessionBody(pane)
@@ -235,7 +258,7 @@ function MR:CreateForeverProfessionPane(frame, page, mode)
 
     pane:SetScript("OnShow", function()
         self:RefreshForeverProfessionPane(frame)
-        pane.ticker = C_Timer.NewTicker(5, function() self:RefreshForeverProfessionPane(frame) end)
+        pane.ticker = C_Timer.NewTicker(5, function() UpdateProfessionCooldowns(frame) end)
     end)
     pane:SetScript("OnHide", function()
         if pane.ticker then pane.ticker:Cancel() end
@@ -330,6 +353,7 @@ function MR:RefreshForeverProfessionPane(frame)
     end
     ns.HideUnusedWidgets(cards, headerCount)
     ns.HideUnusedWidgets(rows, rowCount, ns.ResetCachedWidget)
+    pane.rowCount = rowCount
     local hiddenLabel = hiddenCount > 0 and string.format(L["AltBoard_ConcentrationHiddenCount"], hiddenCount)
     local empty = hiddenLabel or L[demo and "Forever_Cooldown_DemoEmpty" or "Forever_Cooldown_Empty"]
     pane.empty:SetText(empty)

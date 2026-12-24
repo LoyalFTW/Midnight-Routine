@@ -336,6 +336,7 @@ function MR:GetForeverProfessionRows(characters, selectedKey, demoRecords, group
                         character = character,
                         definition = definition,
                         recipe = entry.recipe or definition,
+                        readyAt = timer and timer.readyAt,
                         remaining = timer and math.max(0, timer.readyAt - now),
                         duration = timer and timer.duration,
                         checkedAt = timer and timer.checkedAt,

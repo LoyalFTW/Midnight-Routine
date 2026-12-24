@@ -1581,6 +1581,9 @@ function MR:ApplySharedMediaSettings()
     if self.altBoardFrame and self.RefreshWarbandBoard then
         self:RefreshWarbandBoard()
     end
+    if self.InvalidateForeverProfessionPane then
+        self:InvalidateForeverProfessionPane()
+    end
 end
 
 
