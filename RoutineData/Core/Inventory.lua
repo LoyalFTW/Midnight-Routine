@@ -25,7 +25,7 @@ function Inventory.CountTabs(tabs)
     return counts
 end
 
-function Inventory.StoreCharacterSnapshot(charKey, source, snapshot, counts)
+function Inventory.StoreCharacterSnapshot(charKey, source, snapshot, counts, deferNotification)
     local record = RoutineData:GetCharacterRecord(charKey, true)
     if source ~= "auctions" then
         record[source] = counts or Inventory.CountTabs(snapshot.tabs)
@@ -33,7 +33,9 @@ function Inventory.StoreCharacterSnapshot(charKey, source, snapshot, counts)
     record.updatedAt = record.updatedAt or {}
     record.updatedAt[source] = snapshot.updatedAt
     RoutineData.db.snapshots[source == "bank" and "characters" or source][charKey] = snapshot
-    RoutineData:Fire("ItemsUpdated", charKey, source)
+    if not deferNotification then
+        RoutineData:Fire("ItemsUpdated", charKey, source)
+    end
 end
 
 local function NormalizeName(name)
