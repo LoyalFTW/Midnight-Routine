@@ -30,20 +30,11 @@ local function ImportWarband(db, snapshot)
     db.warband = { tabs = tabs, updatedAt = snapshot.updatedAt }
 end
 
-local function ImportGuilds(db, store)
+local function ImportGuildMemberships(db, store)
     for charKey, guildKey in pairs(store.characterGuilds or {}) do
         if db.characterGuilds[charKey] == nil then db.characterGuilds[charKey] = guildKey end
     end
-    for _, snapshot in pairs(store.characterGuildBanks or {}) do
-        local guildKey = snapshot.guildKey
-        if guildKey and not db.guilds[guildKey] then
-            local tabs = {}
-            for index, tab in pairs(snapshot.tabs or {}) do
-                if not tab.uncaptured then tabs[index] = CountTab(tab) end
-            end
-            db.guilds[guildKey] = { name = snapshot.name, realm = snapshot.realm, tabs = tabs, updatedAt = snapshot.updatedAt }
-        end
-    end
+    ns.Inventory.InvalidateGuildInventory()
 end
 
 local function CopyTable(value)
@@ -65,6 +56,7 @@ local function ImportDetailedSnapshots(db, store)
     for charKey, snapshot in pairs(store.characterGuildBanks or {}) do
         if snapshots.guildBanks[charKey] == nil then snapshots.guildBanks[charKey] = CopyTable(snapshot) end
     end
+    ns.Inventory.InvalidateGuildInventory()
     if store.warband and not snapshots.warband then
         snapshots.warband = CopyTable(store.warband)
     end
@@ -100,7 +92,7 @@ RoutineData:OnLogin(function(self)
         ImportCharacterSnapshots(legacy, "bags", store.bags)
         ImportCharacterSnapshots(legacy, "bank", store.characters)
         ImportWarband(db, store.warband)
-        ImportGuilds(db, store)
+        ImportGuildMemberships(db, store)
         db.imported.routineBanks = true
         self:Print(L["Import_Done"])
     end

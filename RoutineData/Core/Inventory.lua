@@ -25,6 +25,45 @@ function Inventory.CountTabs(tabs)
     return counts
 end
 
+local guildInventory
+
+function Inventory.InvalidateGuildInventory()
+    guildInventory = nil
+end
+
+function Inventory.GetGuildInventory()
+    if guildInventory then return guildInventory end
+    local db = RoutineData.db
+    local guilds = {}
+    for charKey, snapshot in pairs(db.snapshots.guildBanks) do
+        local guildKey = snapshot.guildKey
+        if guildKey and db.characterGuilds[charKey] == guildKey then
+            local guild = guilds[guildKey]
+            if not guild then
+                guild = { name = snapshot.name, realm = snapshot.realm, tabs = {}, counts = {} }
+                guilds[guildKey] = guild
+            end
+            for index, tab in pairs(snapshot.tabs or {}) do
+                if not tab.uncaptured then
+                    local updated = tab.updatedAt or snapshot.updatedAt
+                    local previous = guild.tabs[index]
+                    if not previous or (updated or 0) > (previous.updatedAt or 0)
+                        or ((updated or 0) == (previous.updatedAt or 0) and charKey < previous.characterKey) then
+                        guild.tabs[index] = { tab = tab, characterKey = charKey, updatedAt = updated }
+                    end
+                end
+            end
+        end
+    end
+    for _, guild in pairs(guilds) do
+        for _, entry in pairs(guild.tabs) do
+            Inventory.CountTab(entry.tab, guild.counts)
+        end
+    end
+    guildInventory = guilds
+    return guilds
+end
+
 function Inventory.StoreCharacterSnapshot(charKey, source, snapshot, counts, deferNotification)
     local record = RoutineData:GetCharacterRecord(charKey, true)
     if source ~= "auctions" then

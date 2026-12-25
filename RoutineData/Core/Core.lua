@@ -118,6 +118,7 @@ function RoutineData:MigrateLegacyCharacterKey(key)
             store[key], store[legacy] = store[legacy], nil
         end
     end
+    ns.Inventory.InvalidateGuildInventory()
 end
 
 function RoutineData:GetCurrentCharacterKey()
@@ -155,6 +156,7 @@ function RoutineData:ForgetCharacter(charKey)
     self.db.snapshots.auctions[charKey] = nil
     self.db.snapshots.equipped[charKey] = nil
     self.db.snapshots.guildBanks[charKey] = nil
+    ns.Inventory.InvalidateGuildInventory()
     self:Fire("CharacterRemoved", charKey)
     return true
 end
@@ -313,8 +315,8 @@ function API.GetItemCounts(itemID)
 
     result.warband = SumTabs(db.warband.tabs, itemID)
 
-    for guildKey, guild in pairs(db.guilds) do
-        local count = SumTabs(guild.tabs, itemID)
+    for guildKey, guild in pairs(ns.Inventory.GetGuildInventory()) do
+        local count = guild.counts[itemID] or 0
         if count > 0 then
             result.guilds[#result.guilds + 1] = { key = guildKey, name = guild.name, realm = guild.realm, count = count }
         end

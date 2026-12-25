@@ -28,6 +28,7 @@ Modules/Gold.lua
 Modules/Capture.lua
 Modules/Mail.lua
 Modules/Auctions.lua
+Modules/GuildBank.lua
 Modules/Currencies.lua
 Core/Import.lua
 UI/Tooltip.lua

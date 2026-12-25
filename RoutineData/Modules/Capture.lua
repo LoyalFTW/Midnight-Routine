@@ -7,7 +7,6 @@ local CountTab = Inventory.CountTab
 
 local CAPTURE_DEBOUNCE = 0.5
 local INVENTORY_CAPTURE_INTERVAL = 0.12
-local GUILD_TAB_SLOTS = 98
 
 local function IsEventValid(event)
     return not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid(event)
@@ -175,106 +174,6 @@ local function CollectEquipped()
     return tab
 end
 
-local function ForeverGuildScope()
-    local rules = Enum and Enum.GameRule
-    local isActive = C_GameRules and C_GameRules.IsGameRuleActive
-    local region = GetCurrentRegion and GetCurrentRegion()
-    local faction = UnitFactionGroup and UnitFactionGroup("player")
-    if not (rules and isActive and region and region > 0 and faction and faction ~= "") then return nil end
-
-    local hardcore = rules.HardcoreRuleset and isActive(rules.HardcoreRuleset)
-    local pvp = rules.PvPRuleset and isActive(rules.PvPRuleset)
-    local rp = rules.RPRuleset and isActive(rules.RPRuleset)
-    local ruleset = "Normal"
-    if hardcore then
-        ruleset = "Hardcore"
-    elseif rp then
-        ruleset = pvp and "RPPvP" or "RP"
-    elseif pvp then
-        ruleset = "PvP"
-    end
-    return table.concat({ "forever", region, ruleset, faction }, ":")
-end
-
-local function CurrentGuildIdentity()
-    if not GetGuildInfo then return nil end
-    local guildName, _, _, guildRealm = GetGuildInfo("player")
-    if not guildName then return nil end
-    if RoutineData.isForever then
-        local scope = ForeverGuildScope()
-        if scope then return guildName, nil, scope .. ":" .. guildName end
-        return nil
-    end
-    local realm = guildRealm or (GetNormalizedRealmName and GetNormalizedRealmName()) or (GetRealmName and GetRealmName())
-    if not realm then return nil end
-    realm = realm:gsub("%s+", "")
-    return guildName, realm, realm .. ":" .. guildName
-end
-
-local function MergeGuildTab(guild, index, counts, updatedAt)
-    if guild.tabs[index] and updatedAt <= (guild.tabUpdatedAt[index] or 0) then return end
-    guild.tabs[index] = counts
-    guild.tabUpdatedAt[index] = updatedAt
-    guild.updatedAt = math.max(guild.updatedAt or 0, updatedAt)
-end
-
-local function TakeLegacyGuild(db, oldKey, guildKey)
-    local formerGuild = db.guilds[oldKey]
-    if not formerGuild then return nil end
-    if formerGuild.migratingTo == nil then
-        formerGuild.migratingTo = guildKey
-    elseif formerGuild.migratingTo ~= guildKey then
-        formerGuild.migratingTo = false
-    end
-    for _, memberGuild in pairs(db.characterGuilds) do
-        if memberGuild == oldKey then return nil end
-    end
-    db.guilds[oldKey] = nil
-    if formerGuild.migratingTo == guildKey then return formerGuild end
-end
-
-local function IsLegacyGuildKey(key, guildName)
-    return type(key) == "string" and not key:match("^forever:") and key:match("^[^:]*:(.+)$") == guildName
-end
-
-local function UpdateGuildMembership(self, charKey, guildName, guildKey)
-    local db = self.db
-    local oldKey = db.characterGuilds[charKey]
-    db.characterGuilds[charKey] = guildKey
-    if not self.isForever then return end
-    local oldMembership = IsLegacyGuildKey(oldKey, guildName)
-    if not oldMembership and oldKey ~= guildKey then return end
-
-    local snapshot = db.snapshots.guildBanks[charKey]
-    local snapshotKey = snapshot and snapshot.guildKey
-    local migrateSnapshot = IsLegacyGuildKey(snapshotKey, guildName)
-    local formerGuild = oldMembership and TakeLegacyGuild(db, oldKey, guildKey)
-    local snapshotGuild = migrateSnapshot and snapshotKey ~= oldKey and TakeLegacyGuild(db, snapshotKey, guildKey)
-    if not (migrateSnapshot or formerGuild or snapshotGuild) then return end
-
-    local guild = db.guilds[guildKey] or { name = guildName, tabs = {} }
-    db.guilds[guildKey] = guild
-    guild.tabUpdatedAt = guild.tabUpdatedAt or {}
-    if migrateSnapshot then
-        snapshot.guildKey = guildKey
-        snapshot.realm = nil
-        snapshot.tabs = snapshot.tabs or {}
-        for index, tab in pairs(snapshot.tabs) do
-            if not tab.uncaptured then
-                MergeGuildTab(guild, index, CountTab(tab), tab.updatedAt or snapshot.updatedAt or 0)
-            end
-        end
-    end
-    for _, legacyGuild in ipairs({ formerGuild or false, snapshotGuild or false }) do
-        if legacyGuild then
-            for index, counts in pairs(legacyGuild.tabs or {}) do
-                local updatedAt = legacyGuild.tabUpdatedAt and legacyGuild.tabUpdatedAt[index]
-                MergeGuildTab(guild, index, counts, updatedAt or legacyGuild.updatedAt or 0)
-            end
-        end
-    end
-end
-
 -- Capture ----------------------------------------------------------------------
 
 function RoutineData:CaptureBags(useDirtyBags)
@@ -323,95 +222,6 @@ function RoutineData:CaptureEquipped()
     local tab = CollectEquipped()
     if not charKey or not tab then return end
     Inventory.StoreCharacterSnapshot(charKey, "equipped", { tabs = { tab }, updatedAt = Now() })
-end
-
-function RoutineData:RefreshCharacterGuild()
-    local charKey = self:GetCurrentCharacterKey()
-    if not charKey then return end
-    local guildName, _, guildKey = CurrentGuildIdentity()
-    if guildKey then
-        UpdateGuildMembership(self, charKey, guildName, guildKey)
-    elseif IsInGuild and not IsInGuild() then
-        self.db.characterGuilds[charKey] = false
-    else
-        return
-    end
-    self:Fire("ItemsUpdated", charKey, "guild")
-end
-
-local function CollectGuildTab(index, name, icon, now)
-    if not GetGuildBankItemLink then return nil end
-    local tab = { name = name, icon = icon, slots = GUILD_TAB_SLOTS, items = {}, updatedAt = now }
-    for slot = 1, GUILD_TAB_SLOTS do
-        local texture, count, _, _, quality = GetGuildBankItemInfo(index, slot)
-        if texture then
-            local link = GetGuildBankItemLink(index, slot)
-            if not link then return nil end
-            tab.items[slot] = {
-                id = tonumber(link:match("item:(%d+)")),
-                link = link,
-                name = link:match("%[(.-)%]"),
-                icon = texture,
-                count = tonumber(count) or 1,
-                quality = quality,
-            }
-        end
-    end
-    return tab
-end
-
--- Only the tab currently open can be read, so other tabs keep their last snapshot.
-function RoutineData:CaptureGuildBank(readItems)
-    if not (GetNumGuildBankTabs and GetGuildBankTabInfo and GetGuildBankItemInfo) then return end
-    local guildName, realm, guildKey = CurrentGuildIdentity()
-    local charKey = self:GetCurrentCharacterKey()
-    if not guildKey or not charKey then return end
-    local numTabs = GetNumGuildBankTabs()
-    if not numTabs or numTabs <= 0 then return end
-
-    UpdateGuildMembership(self, charKey, guildName, guildKey)
-    local guild = self.db.guilds[guildKey]
-    if not guild then
-        guild = { tabs = {} }
-        self.db.guilds[guildKey] = guild
-    end
-    guild.name = guildName
-    guild.realm = realm
-
-    local snapshot = self.db.snapshots.guildBanks[charKey]
-    if not snapshot or snapshot.guildKey ~= guildKey then
-        snapshot = { tabs = {}, guildKey = guildKey }
-    end
-    snapshot.name = guildName
-    snapshot.realm = realm
-    snapshot.money = GetGuildBankMoney and GetGuildBankMoney() or snapshot.money
-    self.db.snapshots.guildBanks[charKey] = snapshot
-
-    snapshot.numTabs = numTabs
-    local currentTab = readItems and GetCurrentGuildBankTab and GetCurrentGuildBankTab()
-    local now = Now()
-    for index = 1, numTabs do
-        local name, icon, canView = GetGuildBankTabInfo(index)
-        local tabName = name or string.format(Label("AltBoard_BankTab", "Tab %d"), index)
-        local old = snapshot.tabs[index]
-        local tab = canView and index == currentTab and CollectGuildTab(index, tabName, icon, now)
-        if canView == false then
-            snapshot.tabs[index] = nil
-        elseif tab then
-            snapshot.tabs[index] = tab
-            guild.tabs[index] = CountTab(tab)
-            guild.tabUpdatedAt = guild.tabUpdatedAt or {}
-            guild.tabUpdatedAt[index] = now
-            guild.updatedAt = now
-            snapshot.updatedAt = now
-        elseif canView and not old then
-            snapshot.tabs[index] = { name = tabName, icon = icon, slots = GUILD_TAB_SLOTS, items = {}, uncaptured = true }
-        elseif old then
-            old.name = name or old.name
-            old.icon = icon or old.icon
-        end
-    end
-    self:Fire("ItemsUpdated", charKey, "guild")
 end
 
 -- Events -----------------------------------------------------------------------
@@ -463,15 +273,6 @@ local function QueueBankUpdate(bankType)
     end
 end
 
-local function OpenGuildBank()
-    if state.guildBankOpen then return end
-    local session = {}
-    state.guildBankOpen = session
-    C_Timer.After(0.4, function()
-        if state.guildBankOpen == session then RoutineData:CaptureGuildBank() end
-    end)
-end
-
 local raceAtlasNames = {
     earthendwarf = "earthen",
     harronir = "haranir",
@@ -503,7 +304,6 @@ local handlers = {
             CaptureRaceIcon()
             RoutineData:CaptureBags()
             if captureEquipped then RoutineData:CaptureEquipped() end
-            RoutineData:RefreshCharacterGuild()
         end)
     end,
     PLAYER_EQUIPMENT_CHANGED = function(slot)
@@ -514,12 +314,6 @@ local handlers = {
         if unit ~= "player" or state.inventoryReady then return end
         state.inventoryReady = true
         Debounced("equipped", function() RoutineData:CaptureEquipped() end)
-    end,
-    PLAYER_GUILD_UPDATE = function(unit)
-        if not unit or unit == "player" then RoutineData:RefreshCharacterGuild() end
-    end,
-    GUILD_ROSTER_UPDATE = function()
-        RoutineData:RefreshCharacterGuild()
     end,
     BANKFRAME_OPENED = function()
         if state.bankOpen then return end
@@ -557,28 +351,6 @@ local handlers = {
     end,
     BANK_TABS_CHANGED = QueueBankUpdate,
     BANK_TAB_SETTINGS_UPDATED = QueueBankUpdate,
-    GUILDBANKFRAME_OPENED = function()
-        OpenGuildBank()
-    end,
-    GUILDBANKFRAME_CLOSED = function()
-        state.guildBankOpen = nil
-    end,
-    GUILDBANKBAGSLOTS_CHANGED = function()
-        if state.guildBankOpen then RoutineData:CaptureGuildBank(true) end
-    end,
-    GUILDBANK_UPDATE_TABS = function()
-        Debounced("guild", RoutineData.CaptureGuildBank, "guildBankOpen")
-    end,
-    PLAYER_INTERACTION_MANAGER_FRAME_SHOW = function(interactionType)
-        if Enum and Enum.PlayerInteractionType and interactionType == Enum.PlayerInteractionType.GuildBanker then
-            OpenGuildBank()
-        end
-    end,
-    PLAYER_INTERACTION_MANAGER_FRAME_HIDE = function(interactionType)
-        if Enum and Enum.PlayerInteractionType and interactionType == Enum.PlayerInteractionType.GuildBanker then
-            state.guildBankOpen = nil
-        end
-    end,
 }
 
 RoutineData:OnLogin(function()

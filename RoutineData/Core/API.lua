@@ -340,27 +340,9 @@ function API.SearchInventory(query)
     for charKey, snapshot in pairs(store.auctions or {}) do SearchSnapshot("auctions", charKey, snapshot) end
     SearchSnapshot("warband", nil, store.warband)
 
-    local guildTabs = {}
-    for charKey, snapshot in pairs(store.characterGuildBanks or {}) do
-        local guildKey = snapshot.guildKey
-        if guildKey and store.characterGuilds[charKey] == guildKey then
-            local tabs = guildTabs[guildKey] or {}
-            guildTabs[guildKey] = tabs
-            for index, tab in pairs(snapshot.tabs or {}) do
-                if not tab.uncaptured then
-                    local updated = tab.updatedAt or snapshot.updatedAt
-                    local previous = tabs[index]
-                    if not previous or (updated or 0) > (previous.updated or 0)
-                        or ((updated or 0) == (previous.updated or 0) and charKey < previous.charKey) then
-                        tabs[index] = { tab = tab, updated = updated, charKey = charKey, guildName = snapshot.name }
-                    end
-                end
-            end
-        end
-    end
-    for guildKey, tabs in pairs(guildTabs) do
-        for index, entry in pairs(tabs) do
-            SearchTab("guild", entry.charKey, guildKey, entry.guildName, index, entry.tab, entry.updated)
+    for guildKey, guild in pairs(ns.Inventory.GetGuildInventory()) do
+        for index, entry in pairs(guild.tabs) do
+            SearchTab("guild", entry.characterKey, guildKey, guild.name, index, entry.tab, entry.updatedAt)
         end
     end
     table.sort(results, function(a, b)
