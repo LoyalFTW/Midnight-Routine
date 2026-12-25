@@ -17,12 +17,47 @@ tracking.installers["Activities"] = function(owner, context)
         return now >= 1789923600 and now < 1791306000
     end
 
-    local brewfestVisible
+    local greenchQuests = { 6983, 7043 }
+    local presentQuests = { 8744, 8768, 8769, 8803, 99262, 99263 }
+    local brewfestVisible, winterVeilPhase
 
-    function MR:RefreshBrewfestVisibility()
-        local previous = brewfestVisible
+    local function WinterVeilPhase()
+        local today = C_DateAndTime.GetCurrentCalendarTime()
+        if not today or (today.month ~= 12 and today.month ~= 1) then return 0 end
+        if not MR.IsCalendarHolidayActive or not MR:IsCalendarHolidayActive(141) then return 0 end
+        if today.month == 1 or (today.month == 12 and (today.monthDay > 25
+            or (today.monthDay == 25 and today.hour >= 10))) then
+            return 2
+        end
+        return 1
+    end
+
+    local function IsWinterVeilActive()
+        return WinterVeilPhase() > 0
+    end
+
+    local function AreWinterVeilPresentsAvailable()
+        return WinterVeilPhase() == 2
+    end
+
+    function MR:ResetGreenchDaily(characters)
+        for _, character in ipairs(characters or {}) do
+            local progress = character.progress and character.progress.midnight_activities
+            local overrides = character.manualOverrides and character.manualOverrides.midnight_activities
+            local completed = character.questTurnInCompletions and character.questTurnInCompletions.midnight_activities
+            if progress then progress.winter_veil_greench = nil end
+            if overrides then overrides.winter_veil_greench = nil end
+            if completed then
+                for _, id in ipairs(greenchQuests) do completed[id] = nil end
+            end
+        end
+    end
+
+    function MR:RefreshActivityHolidayVisibility()
+        local previous, previousPhase = brewfestVisible, winterVeilPhase
         brewfestVisible = IsBrewfestActive()
-        return previous == nil or previous ~= brewfestVisible
+        winterVeilPhase = WinterVeilPhase()
+        return previous ~= brewfestVisible or previousPhase ~= winterVeilPhase
     end
 
     local CURSE_SURGE_DURATION = 600
@@ -410,6 +445,20 @@ tracking.installers["Activities"] = function(owner, context)
         end)
     end
 
+    local function ScheduleWinterVeilRefresh()
+        local today = C_DateAndTime.GetCurrentCalendarTime()
+        if not today or (today.month ~= 12 and today.month ~= 1) then return end
+        local untilNextHour = (60 - today.minute) * 60 - GetServerTime() % 60
+        MR:ScheduleTimer(function()
+            MR:OnCalendarEventsUpdated()
+            ScheduleWinterVeilRefresh()
+        end, untilNextHour + 1)
+    end
+
+    ScheduleWinterVeilRefresh()
+    local today = C_DateAndTime.GetCurrentCalendarTime()
+    local winterYear = today and (today.month == 1 and today.year - 1 or today.year) or date("%Y")
+
     MR:RegisterModule({
         key         = "midnight_activities",
         label       = L["Activities_Title"],
@@ -478,6 +527,29 @@ tracking.installers["Activities"] = function(owner, context)
                 timerEpoch    = 0,
                 timerInterval = 3600,
                 timerDuration = 600,
+            },
+            {
+                key           = "winter_veil_greench",
+                label         = L["Holiday_WinterVeilGreench_Label"],
+                note          = L["Holiday_WinterVeilGreench_Note"],
+                group         = "holidays",
+                groupInConfigOnly = true,
+                isVisible     = IsWinterVeilActive,
+                resetType     = "daily",
+                questIds      = greenchQuests,
+                max           = 1,
+            },
+            {
+                key           = "winter_veil_presents",
+                label         = L["Holiday_WinterVeilPresents_Label"],
+                note          = L["Holiday_WinterVeilPresents_Note"],
+                group         = "holidays",
+                groupInConfigOnly = true,
+                isVisible     = AreWinterVeilPresentsAvailable,
+                progressModuleKey = "winter_veil_" .. winterYear,
+                resetType     = "none",
+                questIds      = presentQuests,
+                max           = #presentQuests,
             },
             {
                 key           = "curse_surge",

@@ -148,7 +148,7 @@ Tracker:SetEnvironment({
         return MR.IsDarkmoonVisible ~= nil and MR.IsDarkmoonVisible() or false
     end,
     refreshDarkmoonVisibility = Forward("RefreshDarkmoonVisibility"),
-    refreshBrewfestVisibility = Forward("RefreshBrewfestVisibility"),
+    refreshBrewfestVisibility = Forward("RefreshActivityHolidayVisibility"),
     refreshEncounterProgress = Forward("RefreshEncounterProgress"),
     syncWorldBossKillByName = Forward("SyncCurrentWorldBossKillByName"),
     refreshDelvesLiveProgress = Forward("RefreshDelvesLiveProgress"),
@@ -184,6 +184,9 @@ local function RegisterTrackingHandler(event, methodName)
 end
 
 tracking.RegisterCallback(MR, "CustomTasksResetDue", function(_, resetType, forceSharedReset, resetCharacters)
+    if resetType == "daily" and MR.ResetGreenchDaily then
+        MR:ResetGreenchDaily(resetCharacters)
+    end
     if MR.ResetCustomTasksByType then
         MR:ResetCustomTasksByType(resetType, forceSharedReset, resetCharacters)
     end

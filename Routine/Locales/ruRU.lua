@@ -681,6 +681,10 @@ L["Chat_CurseSurgeNoGroup"] = "|cff2ae7c6MidnightRoutine:|r Вы не состо
 L["Holidays_Title"] = "Праздники"
 L["Holiday_BrewfestBanquet_Label"] = "|cffffc76dПиршество Хмельного фестиваля:|r"
 L["Holiday_BrewfestBanquet_Note"] = "Начинается каждый час в начале часа во время Хмельного фестиваля."
+L["Holiday_WinterVeilGreench_Label"] = "|cffffc76dAbominable Greench:|r"
+L["Holiday_WinterVeilGreench_Note"] = "Complete You're a Mean One... in Hillsbrad Foothills each day during the Feast of Winter Veil."
+L["Holiday_WinterVeilPresents_Label"] = "|cffffc76dWinter Veil Presents:|r"
+L["Holiday_WinterVeilPresents_Note"] = "Claim the six presents under the tree in Ironforge or Orgrimmar from December 25 until Winter Veil ends."
 
 -- WeeklyTasks
 L["Weekly_SeasonTitle"] = "Еженедельники"
