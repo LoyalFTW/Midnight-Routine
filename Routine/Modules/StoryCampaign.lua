@@ -70,43 +70,6 @@ tracking.installers["StoryCampaign"] = function(owner, context)
         end)
     end
 
-    local function GetChapterPosition(chapterIds, chapterId)
-        for i, cid in ipairs(chapterIds) do
-            if cid == chapterId then return i end
-        end
-    end
-
-    local function IsChapterDone(campaignId, chapterId, chapterIds)
-        local chapterInfo = C_CampaignInfo.GetCampaignChapterInfo and C_CampaignInfo.GetCampaignChapterInfo(chapterId)
-        local rewardQuestID = chapterInfo and chapterInfo.rewardQuestID
-        if rewardQuestID and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
-            and C_QuestLog.IsQuestFlaggedCompleted(rewardQuestID) then
-            return true
-        end
-
-        local currentChapterId = C_CampaignInfo.GetCurrentChapterID and
-                                 C_CampaignInfo.GetCurrentChapterID(campaignId)
-        if not currentChapterId then return false end
-        local thisPos    = GetChapterPosition(chapterIds, chapterId)
-        local currentPos = GetChapterPosition(chapterIds, currentChapterId)
-        if not thisPos or not currentPos then return false end
-        return thisPos < currentPos
-    end
-
-    local function IsCampaignFullyComplete(campaignId, chapterIds)
-        if C_CampaignInfo.GetState then
-            local completeState = Enum and Enum.CampaignState and Enum.CampaignState.Complete or 1
-            if C_CampaignInfo.GetState(campaignId) == completeState then
-                return true
-            end
-        end
-
-        for _, chapterId in ipairs(chapterIds) do
-            if not IsChapterDone(campaignId, chapterId, chapterIds) then return false end
-        end
-        return true
-    end
-
     local function AddCampaignID(ids, seen, campaignId)
         campaignId = tonumber(campaignId)
         if campaignId and not seen[campaignId] then
@@ -145,13 +108,12 @@ tracking.installers["StoryCampaign"] = function(owner, context)
     end
 
     local function ScanCampaign(mod)
-        if not C_CampaignInfo then return end
+        if not C_CampaignInfo or not C_QuestLine or not C_QuestLine.IsComplete then return end
         local progress = MR.db.char.progress
         local dirty = false
-        local fullyComplete = IsCampaignFullyComplete(mod._campaignId, mod._chapterIds)
         for _, chapterId in ipairs(mod._chapterIds) do
             local key = "ch_" .. chapterId
-            local value = (fullyComplete or IsChapterDone(mod._campaignId, chapterId, mod._chapterIds)) and 1 or 0
+            local value = C_QuestLine.IsComplete(chapterId) and 1 or 0
             if SetProgressValue(progress, mod.key, key, value) then
                 dirty = true
             end
@@ -213,7 +175,7 @@ tracking.installers["StoryCampaign"] = function(owner, context)
     end
 
     TryRegisterCampaigns = function()
-        if not C_CampaignInfo then return end
+        if not C_CampaignInfo or not C_QuestLine or not C_QuestLine.IsComplete then return end
         local configFrame = MR.GetConfigFrame and MR:GetConfigFrame() or nil
         local configVisible = configFrame and configFrame.IsShown and configFrame:IsShown()
         local trackingVisible = MR.HasVisibleMainTrackingSurface and MR:HasVisibleMainTrackingSurface()
@@ -273,11 +235,13 @@ tracking.installers["StoryCampaign"] = function(owner, context)
                         skipRegisterScan = true,
                         scanReturnsChanged = true,
                         rows = rows,
-                        _campaignId = campaignId,
                         _chapterIds = chapterIds,
                         onScan = function(self) return ScanCampaign(self) end,
                         isVisible = function(self)
-                            return not IsCampaignFullyComplete(self._campaignId, self._chapterIds)
+                            for _, chapterId in ipairs(self._chapterIds) do
+                                if not C_QuestLine.IsComplete(chapterId) then return true end
+                            end
+                            return false
                         end,
                     }
                     MR:RegisterModule(mod)
