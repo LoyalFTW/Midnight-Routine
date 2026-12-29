@@ -7,6 +7,7 @@ local CountTab = Inventory.CountTab
 
 local CAPTURE_DEBOUNCE = 0.5
 local INVENTORY_CAPTURE_INTERVAL = 0.12
+local CRAFT_BANK_WINDOW = 2
 
 local function IsEventValid(event)
     return not (C_EventUtils and C_EventUtils.IsEventValid) or C_EventUtils.IsEventValid(event)
@@ -53,6 +54,13 @@ local function BankMetadata(bankType)
     if not (C_Bank and C_Bank.FetchPurchasedBankTabData and Enum and Enum.BankType) then return nil end
     local ok, data = pcall(C_Bank.FetchPurchasedBankTabData, bankType)
     return ok and type(data) == "table" and data or nil
+end
+
+local function SnapshotBankTab(info, index, probeEmptySlots)
+    local name = info.name or string.format(Label("AltBoard_BankTab", "Tab %d"), index)
+    local tab = SnapshotContainer(info.ID, name, info.icon, true, probeEmptySlots)
+    if tab then tab.bagID = info.ID end
+    return tab
 end
 
 local function AddTab(tabs, tab)
@@ -107,7 +115,7 @@ local function CollectPurchasedBank(bankType, probeEmptySlots)
     if not metadata or #metadata == 0 then return nil end
     local tabs = {}
     for index, info in ipairs(metadata) do
-        local tab = SnapshotContainer(info.ID, info.name or string.format(Label("AltBoard_BankTab", "Tab %d"), index), info.icon, true, probeEmptySlots)
+        local tab = SnapshotBankTab(info, index, probeEmptySlots)
         if not tab then return nil end
         tabs[index] = tab
     end
@@ -135,14 +143,15 @@ local function CollectCharacterBank(probeEmptySlots)
     return #tabs > 0 and tabs or nil
 end
 
-local function CollectWarbandBank(probeEmptySlots)
-    if not (Enum and Enum.BagIndex and Enum.BankType and Enum.BankType.Account and C_Bank) then return nil end
-    if C_PlayerInfo and C_PlayerInfo.HasAccountInventoryLock and not C_PlayerInfo.HasAccountInventoryLock() then return nil end
+local function CanReadBank(bankType)
+    if not (bankType and C_Bank) then return false end
+    if bankType == Enum.BankType.Account and C_PlayerInfo and C_PlayerInfo.HasAccountInventoryLock
+        and not C_PlayerInfo.HasAccountInventoryLock() then return false end
     if C_Bank.FetchBankLockedReason then
-        local ok, reason = pcall(C_Bank.FetchBankLockedReason, Enum.BankType.Account)
-        if not ok or (reason ~= nil and reason ~= (Enum.BankLockedReason and Enum.BankLockedReason.None or 0)) then return nil end
+        local ok, reason = pcall(C_Bank.FetchBankLockedReason, bankType)
+        if not ok or (reason ~= nil and reason ~= (Enum.BankLockedReason and Enum.BankLockedReason.None or 0)) then return false end
     end
-    return CollectPurchasedBank(Enum.BankType.Account, probeEmptySlots)
+    return true
 end
 
 local function LastEquippedSlot()
@@ -204,10 +213,7 @@ function RoutineData:CaptureCharacterBank(probeEmptySlots)
     Inventory.StoreCharacterSnapshot(charKey, "bank", { tabs = tabs, updatedAt = Now() })
 end
 
-function RoutineData:CaptureWarbandBank(probeEmptySlots)
-    local tabs = CollectWarbandBank(probeEmptySlots)
-    if not tabs then return end
-    local now = Now()
+local function StoreWarbandBank(self, tabs, now)
     local counts = {}
     for index, tab in ipairs(tabs) do
         counts[index] = CountTab(tab)
@@ -215,6 +221,83 @@ function RoutineData:CaptureWarbandBank(probeEmptySlots)
     self.db.warband = { tabs = counts, updatedAt = now }
     self.db.snapshots.warband = { tabs = tabs, updatedAt = now }
     self:Fire("ItemsUpdated", nil, "warband")
+end
+
+function RoutineData:CaptureWarbandBank(probeEmptySlots)
+    local bankType = Enum and Enum.BankType and Enum.BankType.Account
+    if not CanReadBank(bankType) then return end
+    local tabs = CollectPurchasedBank(bankType, probeEmptySlots)
+    if tabs then StoreWarbandBank(self, tabs, Now()) end
+end
+
+local function BankItemCount(itemID, accountBank)
+    if not (C_Item and C_Item.GetItemCount) then return nil end
+    local okTotal, total = pcall(C_Item.GetItemCount, itemID, true, false, true, accountBank)
+    local okOther, other = pcall(C_Item.GetItemCount, itemID, accountBank, false, accountBank, false)
+    if not okTotal or not okOther or type(total) ~= "number" or type(other) ~= "number" then return nil end
+    if issecretvalue and (issecretvalue(total) or issecretvalue(other)) then return nil end
+    return total - other
+end
+
+local function FindChangedItems(before, after, changedItems)
+    local changed = false
+    for slot = 1, before.slots do
+        local old, new = before.items and before.items[slot], after.items[slot]
+        if (old or new) and (not old or not new or old.id ~= new.id or old.count ~= new.count or old.link ~= new.link) then
+            if old and old.id then changedItems[old.id] = true end
+            if new and new.id then changedItems[new.id] = true end
+            changed = true
+        end
+    end
+    return changed
+end
+
+local function CaptureCraftBank(bankType, dirty)
+    local self = RoutineData
+    local charKey = self:GetCurrentCharacterKey()
+    if not charKey then return false end
+    local accountBank = bankType == Enum.BankType.Account
+    local previous = accountBank and self.db.snapshots.warband
+        or not accountBank and self.db.snapshots.characters[charKey]
+    if not previous or not previous.tabs then return true end
+    if not CanReadBank(bankType) then return false end
+    local metadata = BankMetadata(bankType)
+    if not metadata or #metadata ~= #previous.tabs then return false end
+
+    local changedItems, tabs = {}, {}
+    local matchedTab = false
+    for index, info in ipairs(metadata) do
+        local old = previous.tabs[index]
+        if not old or (old.bagID and old.bagID ~= info.ID) then return false end
+        local tab = old
+        if dirty[index] or dirty[info.ID] then
+            matchedTab = true
+            local observed = SnapshotBankTab(info, index, true)
+            if not observed or observed.slots ~= old.slots then return false end
+            if FindChangedItems(old, observed, changedItems) then tab = observed end
+        end
+        tabs[index] = tab
+    end
+    if not next(changedItems) then return not matchedTab end
+
+    local counts = Inventory.CountTabs(tabs)
+    for itemID in pairs(changedItems) do
+        if (counts[itemID] or 0) ~= BankItemCount(itemID, accountBank) then return false end
+    end
+    local now = Now()
+    for index, tab in ipairs(tabs) do
+        if tab ~= previous.tabs[index] then
+            tab.updatedAt = now
+        elseif not tab.updatedAt then
+            tab.updatedAt = previous.updatedAt
+        end
+    end
+    if accountBank then
+        StoreWarbandBank(self, tabs, now)
+    else
+        Inventory.StoreCharacterSnapshot(charKey, "bank", { tabs = tabs, updatedAt = now }, counts)
+    end
+    return true
 end
 
 function RoutineData:CaptureEquipped()
@@ -226,7 +309,54 @@ end
 
 -- Events -----------------------------------------------------------------------
 
-local state = {}
+local state = { craftBank = { changes = {} } }
+local bankTypesByContainer = {}
+
+local function QueueCraftBankUpdate(activity)
+    if activity.queued or not activity.lastCraft or GetTime() - activity.lastCraft > CRAFT_BANK_WINDOW
+        or not next(activity.changes) then return end
+    activity.queued = true
+    C_Timer.After(INVENTORY_CAPTURE_INTERVAL, function()
+        activity.queued = nil
+        if state.craftBank ~= activity or state.bankOpen or GetTime() - activity.lastCraft > CRAFT_BANK_WINDOW then return end
+        local changes = activity.changes
+        activity.changes = {}
+        for bankType, slots in pairs(changes) do
+            local dirty = {}
+            for slot, change in pairs(slots) do
+                if change.at >= activity.lastCraft - CRAFT_BANK_WINDOW then dirty[slot] = true end
+            end
+            if next(dirty) and not CaptureCraftBank(bankType, dirty) then
+                local retry = {}
+                for slot in pairs(dirty) do
+                    if not slots[slot].retried then
+                        slots[slot].retried = true
+                        retry[slot] = slots[slot]
+                    end
+                end
+                if next(retry) then activity.changes[bankType] = retry end
+            end
+        end
+        QueueCraftBankUpdate(activity)
+    end)
+end
+
+local function RecordCraftBankChange(bankType, slot)
+    if state.bankOpen or not bankType or type(slot) ~= "number" or slot <= 0 then return end
+    local activity = state.craftBank
+    local slots = activity.changes[bankType]
+    if not slots then
+        slots = {}
+        activity.changes[bankType] = slots
+    end
+    slots[slot] = { at = GetTime() }
+    QueueCraftBankUpdate(activity)
+end
+
+local function RecordCraftBankContainer(bagID)
+    if state.bankOpen or type(bagID) ~= "number" then return end
+    RecordCraftBankChange(bankTypesByContainer[bagID], bagID)
+end
 
 local function Debounced(key, func, sessionKey, minimumInterval)
     local queue = sessionKey and state[sessionKey] or (not sessionKey and state)
@@ -298,7 +428,11 @@ local function CaptureRaceIcon()
 end
 
 local handlers = {
+    PLAYER_LEAVING_WORLD = function()
+        state.craftBank = { changes = {} }
+    end,
     PLAYER_ENTERING_WORLD = function(isInitialLogin, isReloadingUi)
+        state.craftBank = { changes = {} }
         local captureEquipped = isInitialLogin or isReloadingUi or isInitialLogin == nil
         C_Timer.After(1, function()
             CaptureRaceIcon()
@@ -317,6 +451,7 @@ local handlers = {
     end,
     BANKFRAME_OPENED = function()
         if state.bankOpen then return end
+        state.craftBank = { changes = {} }
         local session = {}
         state.bankOpen = session
         C_Timer.After(0.3, function()
@@ -331,6 +466,7 @@ local handlers = {
         if session.warband then RoutineData:CaptureWarbandBank() end
     end,
     BAG_UPDATE = function(bagID)
+        RecordCraftBankContainer(bagID)
         if not bagContainers or bagContainers[bagID] == nil then return end
         dirtyBags = dirtyBags or {}
         dirtyBags[bagID] = true
@@ -343,17 +479,40 @@ local handlers = {
         Debounced("bags", CaptureUpdatedBags, nil, INVENTORY_CAPTURE_INTERVAL)
         QueueBankUpdate()
     end,
-    PLAYERBANKSLOTS_CHANGED = function()
-        Debounced("bank", CaptureUpdatedCharacterBank, "bankOpen", INVENTORY_CAPTURE_INTERVAL)
+    PLAYERBANKSLOTS_CHANGED = function(slot)
+        if state.bankOpen then
+            Debounced("bank", CaptureUpdatedCharacterBank, "bankOpen", INVENTORY_CAPTURE_INTERVAL)
+        else
+            RecordCraftBankChange(Enum.BankType.Character, slot)
+        end
     end,
-    PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED = function()
-        Debounced("warband", CaptureUpdatedWarbandBank, "bankOpen", INVENTORY_CAPTURE_INTERVAL)
+    PLAYER_ACCOUNT_BANK_TAB_SLOTS_CHANGED = function(slot)
+        if state.bankOpen then
+            Debounced("warband", CaptureUpdatedWarbandBank, "bankOpen", INVENTORY_CAPTURE_INTERVAL)
+        else
+            RecordCraftBankChange(Enum.BankType.Account, slot)
+        end
+    end,
+    TRADE_SKILL_ITEM_CRAFTED_RESULT = function()
+        if state.bankOpen then return end
+        local activity = state.craftBank
+        activity.lastCraft = GetTime()
+        QueueCraftBankUpdate(activity)
     end,
     BANK_TABS_CHANGED = QueueBankUpdate,
     BANK_TAB_SETTINGS_UPDATED = QueueBankUpdate,
 }
 
 RoutineData:OnLogin(function()
+    local bagIndex, bankType = Enum and Enum.BagIndex, Enum and Enum.BankType
+    if bagIndex and bankType then
+        for index = 1, 9 do
+            local personal = bagIndex["CharacterBankTab_" .. index]
+            local account = bagIndex["AccountBankTab_" .. index]
+            if personal then bankTypesByContainer[personal] = bankType.Character end
+            if account then bankTypesByContainer[account] = bankType.Account end
+        end
+    end
     local frame = CreateFrame("Frame")
     for event in pairs(handlers) do
         if IsEventValid(event) then frame:RegisterEvent(event) end
