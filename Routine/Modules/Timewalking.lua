@@ -9,118 +9,67 @@ tracking.installers["Timewalking"] = function(owner, context)
 
     local L = context.labels
 
-    local HOLIDAY_TIMEWALKING = {
-        { id = 559, key = "burning" },
-        { id = 562, key = "wrath" },
-        { id = 587, key = "cataclysm" },
-        { id = 643, key = "mists" },
-        { id = 1056, key = "draenor" },
-        { id = 1263, key = "legion" },
-        { id = 1271, key = "legion" },
-        { id = 1326 },
-        { id = 1400 },
-        { id = 1404 },
-        { id = 1500 },
-        { id = 1508, key = "classic" },
-        { id = 1669, key = "bfa" },
-        { id = 1703, key = "shadowlands" },
-        { id = 1722, key = "dragonflight" },
+    local TIMEWALKING_EVENT_IDS = {
+        [1508] = "classic", [1583] = "classic", [1584] = "classic", [1585] = "classic",
+        [559] = "burning", [622] = "burning", [623] = "burning", [624] = "burning",
+        [562] = "wrath", [616] = "wrath", [617] = "wrath", [618] = "wrath",
+        [587] = "cataclysm", [628] = "cataclysm", [629] = "cataclysm", [630] = "cataclysm",
+        [643] = "mists", [652] = "mists", [654] = "mists", [656] = "mists",
+        [1056] = "draenor", [1063] = "draenor", [1065] = "draenor", [1068] = "draenor",
+        [1263] = "legion", [1265] = "legion", [1267] = "legion", [1269] = "legion",
+        [1271] = "legion", [1273] = "legion", [1275] = "legion", [1277] = "legion",
+        [1666] = "bfa", [1667] = "bfa", [1668] = "bfa", [1669] = "bfa",
+        [1703] = "shadowlands", [1704] = "shadowlands", [1705] = "shadowlands", [1706] = "shadowlands",
+        [1707] = "shadowlands", [1708] = "shadowlands", [1709] = "shadowlands", [1710] = "shadowlands",
+        [1719] = "dragonflight", [1720] = "dragonflight", [1721] = "dragonflight", [1722] = "dragonflight",
     }
-
-    local function CombineQuestIds(...)
-        local merged = {}
-        for i = 1, select("#", ...) do
-            local source = select(i, ...)
-            if type(source) == "table" then
-                for _, questId in ipairs(source) do
-                    merged[#merged + 1] = questId
-                end
-            end
-        end
-        return merged
-    end
+    local scheduledEvents = {}
+    local timewalkingScanKeys = { "timewalking" }
 
     local TIMEWALKING_DUNGEON_QUESTS = {
         classic = {
-            current = { 83274, 85947 },
-            compat = {},
+            questIds = { 93607, 85947 },
             fallbackName = "An Original Path Through Time",
         },
         burning = {
-            current = { 93608, 83363 },
-            compat = { 39020 },
+            questIds = { 93608, 85948 },
             fallbackName = "A Burning Path Through Time",
         },
         wrath = {
-            current = { 83365, 85949 },
-            compat = { 39021 },
+            questIds = { 93610, 85949 },
             fallbackName = "A Frozen Path Through Time",
         },
         cataclysm = {
-            current = { 93611, 83359 },
-            compat = { 40792 },
+            questIds = { 93611, 86556 },
             fallbackName = "A Shattered Path Through Time",
         },
         mists = {
-            current = { 93612, 83362 },
-            compat = { 72725, 62635, 53035, 45799, 40785 },
+            questIds = { 93612, 86560 },
             fallbackName = "A Shrouded Path Through Time",
         },
         draenor = {
-            current = { 93613, 83364 },
-            compat = { 45566, 54995 },
+            questIds = { 93613, 86563 },
             fallbackName = "A Savage Path Through Time",
         },
         legion = {
-            current = { 83360 },
-            compat = { 62786 },
+            questIds = { 93614, 86564 },
             fallbackName = "A Fel Path Through Time",
         },
         bfa = {
-            current = { 88805 },
-            compat = {},
+            questIds = { 93627, 88808 },
             fallbackName = "A Scarred Path Through Time",
         },
         shadowlands = {
-            current = { 93628 },
-            compat = {},
+            questIds = { 93628, 92647 },
             fallbackName = "A Shadowed Path Through Time",
         },
         dragonflight = {
-            current = { 93497, 93495 },
-            compat = {},
+            questIds = { 93497, 93495 },
             fallbackName = "A Soaring Path Through Time",
         },
     }
 
-    local TIMEWALKING_DUNGEON_WEEKLIES = CombineQuestIds(
-        TIMEWALKING_DUNGEON_QUESTS.classic.current,
-        TIMEWALKING_DUNGEON_QUESTS.classic.compat,
-        TIMEWALKING_DUNGEON_QUESTS.burning.current,
-        TIMEWALKING_DUNGEON_QUESTS.burning.compat,
-        TIMEWALKING_DUNGEON_QUESTS.wrath.current,
-        TIMEWALKING_DUNGEON_QUESTS.wrath.compat,
-        TIMEWALKING_DUNGEON_QUESTS.cataclysm.current,
-        TIMEWALKING_DUNGEON_QUESTS.cataclysm.compat,
-        TIMEWALKING_DUNGEON_QUESTS.mists.current,
-        TIMEWALKING_DUNGEON_QUESTS.mists.compat,
-        TIMEWALKING_DUNGEON_QUESTS.draenor.current,
-        TIMEWALKING_DUNGEON_QUESTS.draenor.compat,
-        TIMEWALKING_DUNGEON_QUESTS.legion.current,
-        TIMEWALKING_DUNGEON_QUESTS.legion.compat,
-        TIMEWALKING_DUNGEON_QUESTS.bfa.current,
-        TIMEWALKING_DUNGEON_QUESTS.shadowlands.current,
-        TIMEWALKING_DUNGEON_QUESTS.shadowlands.compat,
-        TIMEWALKING_DUNGEON_QUESTS.dragonflight.current,
-        TIMEWALKING_DUNGEON_QUESTS.dragonflight.compat
-    )
-
-    local TIMEWALKING_RAID_WEEKLIES = {
-        82817,
-        47523,
-        50316,
-        57637,
-    }
+    local noQuestIds = {}
 
     local TIMEWALKING_DUNGEON_PICKUP_LOCATION = {
         zone = 2393,
@@ -145,7 +94,7 @@ tracking.installers["Timewalking"] = function(owner, context)
         {
             key = "classic",
             holidayMatches = { "classic", "original", "past" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.classic.current, TIMEWALKING_DUNGEON_QUESTS.classic.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.classic.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.classic.fallbackName,
             raidQuestIds = { 82817 },
             raidFallbackName = "Disturbance Detected: Blackrock Depths",
@@ -154,7 +103,7 @@ tracking.installers["Timewalking"] = function(owner, context)
         {
             key = "burning",
             holidayMatches = { "burning", "outland", "twistingnether" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.burning.current, TIMEWALKING_DUNGEON_QUESTS.burning.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.burning.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.burning.fallbackName,
             raidQuestIds = { 47523 },
             raidFallbackName = "Disturbance Detected: Black Temple",
@@ -163,7 +112,7 @@ tracking.installers["Timewalking"] = function(owner, context)
         {
             key = "wrath",
             holidayMatches = { "frozen", "northrend", "scourge", "lichking" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.wrath.current, TIMEWALKING_DUNGEON_QUESTS.wrath.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.wrath.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.wrath.fallbackName,
             raidQuestIds = { 50316 },
             raidFallbackName = "Disturbance Detected: Ulduar",
@@ -172,7 +121,7 @@ tracking.installers["Timewalking"] = function(owner, context)
         {
             key = "cataclysm",
             holidayMatches = { "shattered", "cataclysm", "destroyer" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.cataclysm.current, TIMEWALKING_DUNGEON_QUESTS.cataclysm.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.cataclysm.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.cataclysm.fallbackName,
             raidQuestIds = { 57637 },
             raidFallbackName = "Disturbance Detected: Firelands",
@@ -182,42 +131,42 @@ tracking.installers["Timewalking"] = function(owner, context)
             key = "mists",
             holidayMatches = { "mist", "pandaria", "shrouded" },
             auraSpellId = 335151,
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.mists.current, TIMEWALKING_DUNGEON_QUESTS.mists.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.mists.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.mists.fallbackName,
             hasRaid = false,
         },
         {
             key = "draenor",
             holidayMatches = { "savage", "draenor", "iron" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.draenor.current, TIMEWALKING_DUNGEON_QUESTS.draenor.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.draenor.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.draenor.fallbackName,
             hasRaid = false,
         },
         {
             key = "legion",
             holidayMatches = { "fel", "legion" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.legion.current, TIMEWALKING_DUNGEON_QUESTS.legion.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.legion.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.legion.fallbackName,
             hasRaid = false,
         },
         {
             key = "bfa",
             holidayMatches = { "scarred", "azeroth" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.bfa.current, TIMEWALKING_DUNGEON_QUESTS.bfa.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.bfa.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.bfa.fallbackName,
             hasRaid = false,
         },
         {
             key = "shadowlands",
             holidayMatches = { "shadowed", "shadowlands" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.shadowlands.current, TIMEWALKING_DUNGEON_QUESTS.shadowlands.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.shadowlands.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.shadowlands.fallbackName,
             hasRaid = false,
         },
         {
             key = "dragonflight",
             holidayMatches = { "soaring", "dragonflight", "dragonflights", "dragonisles" },
-            dungeonQuestIds = CombineQuestIds(TIMEWALKING_DUNGEON_QUESTS.dragonflight.current, TIMEWALKING_DUNGEON_QUESTS.dragonflight.compat),
+            dungeonQuestIds = TIMEWALKING_DUNGEON_QUESTS.dragonflight.questIds,
             dungeonFallbackName = TIMEWALKING_DUNGEON_QUESTS.dragonflight.fallbackName,
             hasRaid = false,
         },
@@ -231,11 +180,6 @@ tracking.installers["Timewalking"] = function(owner, context)
         { startDate = 20260728, endDate = 20260804, key = "burning" },
         { startDate = 20260804, endDate = 20260811, key = "dragonflight" },
     }
-
-    local IsQuestCurrentlyActive
-    local PlayerHasAuraSpell
-    local GetActiveTimewalkingEventHint
-    local GetActiveTimewalkingHolidayInfo
 
     local function ColorsEqual(a, b)
         if a == b then
@@ -273,43 +217,18 @@ tracking.installers["Timewalking"] = function(owner, context)
         })
     end
 
-    local function GetHolidayEntryId(entry)
-        if type(entry) == "table" then
-            return entry.id
+    local function GetActiveScheduledTimewalkingKey()
+        local now = GetServerTime()
+        local activeKey, latestStart
+        for _, event in ipairs(scheduledEvents) do
+            local key = TIMEWALKING_EVENT_IDS[event.areaPoiID]
+            if key and event.startTime <= now and now < event.endTime
+                and (not latestStart or event.startTime > latestStart) then
+                activeKey = key
+                latestStart = event.startTime
+            end
         end
-        return entry
-    end
-
-    local function GetHolidayEntryKey(entry)
-        if type(entry) == "table" then
-            return entry.key
-        end
-        return nil
-    end
-
-    local function GetHolidayInfoIfActive(entry)
-        local holidayId = GetHolidayEntryId(entry)
-        if not holidayId or not C_DateAndTime or not C_DateAndTime.GetHolidayInfo then
-            return nil
-        end
-
-        local info = C_DateAndTime.GetHolidayInfo(holidayId)
-        if not info then
-            return nil
-        end
-
-        local startTime = CalendarTimeToEpoch(info.startTime)
-        local endTime = CalendarTimeToEpoch(info.endTime)
-        local now = GetServerTime and GetServerTime() or (time and time()) or nil
-        if startTime ~= nil and endTime ~= nil and now and now >= startTime and now <= endTime then
-            return info
-        end
-
-        return nil
-    end
-
-    local function IsHolidayActive(entry)
-        return GetHolidayInfoIfActive(entry) ~= nil
+        return activeKey
     end
 
     local function GetCurrentCalendarDate()
@@ -335,7 +254,7 @@ tracking.installers["Timewalking"] = function(owner, context)
     end
 
     local function GetTodayTimewalkingHolidayInfo()
-        if not (C_Calendar and C_Calendar.GetHolidayInfo) then
+        if not (C_Calendar and C_Calendar.GetNumDayEvents and C_Calendar.GetDayEvent and C_Calendar.GetHolidayInfo) then
             return nil
         end
 
@@ -344,26 +263,32 @@ tracking.installers["Timewalking"] = function(owner, context)
             return nil
         end
 
-        for index = 1, 20 do
-            local info = C_Calendar.GetHolidayInfo(0, today.monthDay, index)
-            if not info then
-                break
-            end
-
-            local name = NormalizeText(info.name)
-            local description = NormalizeText(info.description)
-            local text = name .. description
-            if text:find("timewalking", 1, true) or text:find("turbulenttimeways", 1, true) then
-                local startTime = CalendarTimeToEpoch(info.startTime)
-                local endTime = CalendarTimeToEpoch(info.endTime)
-                local now = GetServerTime and GetServerTime() or (time and time()) or nil
-                if not startTime or not endTime or (now and now >= startTime and now <= endTime) then
-                    return info
+        local now = CalendarTimeToEpoch(today)
+        local fallbackInfo, turbulentEvent
+        for index = 1, C_Calendar.GetNumDayEvents(0, today.monthDay) do
+            local event = C_Calendar.GetDayEvent(0, today.monthDay, index)
+            if event and event.calendarType == "HOLIDAY" then
+                local info = C_Calendar.GetHolidayInfo(0, today.monthDay, index)
+                local startTime = CalendarTimeToEpoch(info and info.startTime or event.startTime)
+                local endTime = CalendarTimeToEpoch(info and info.endTime or event.endTime)
+                if event.sequenceType == "ONGOING" or not now
+                    or ((not startTime or now >= startTime) and (not endTime or now < endTime)) then
+                    local key = TIMEWALKING_EVENT_IDS[event.eventID]
+                    if key then
+                        return info, key
+                    end
+                    local title = NormalizeText(event.title)
+                    local text = title .. NormalizeText(info and info.description)
+                    if title:find("turbulenttimeways", 1, true) then
+                        turbulentEvent = event
+                    elseif not fallbackInfo and text:find("timewalking", 1, true) then
+                        fallbackInfo = info or event
+                    end
                 end
             end
         end
 
-        return nil
+        return fallbackInfo or turbulentEvent
     end
 
     local function GetDateStamp(dateInfo)
@@ -389,77 +314,7 @@ tracking.installers["Timewalking"] = function(owner, context)
         return nil
     end
 
-    local function GetTurbulentTimewaysFallbackKey(holidayInfo)
-        local text = NormalizeText(holidayInfo and holidayInfo.name) .. NormalizeText(holidayInfo and holidayInfo.description)
-        if text:find("turbulenttimeways", 1, true) then
-            return GetScheduledTurbulentTimewaysKey()
-        end
-
-        return nil
-    end
-
-    local function IsTimewalkingActive()
-        if GetActiveTimewalkingEventHint and GetActiveTimewalkingEventHint() then
-            return true
-        end
-
-        local _, holidayInfo = GetActiveTimewalkingHolidayInfo()
-        if holidayInfo then
-            return true
-        end
-
-        if GetScheduledTurbulentTimewaysKey() then
-            return true
-        end
-
-        for _, id in ipairs(HOLIDAY_TIMEWALKING) do
-            if IsHolidayActive(id) then
-                return true
-            end
-        end
-
-        for _, hint in ipairs(TIMEWALKING_EVENT_HINTS) do
-            if PlayerHasAuraSpell and PlayerHasAuraSpell(hint.auraSpellId) then
-                return true
-            end
-        end
-
-        for _, questId in ipairs(TIMEWALKING_DUNGEON_WEEKLIES) do
-            if IsQuestCurrentlyActive(questId) then
-                return true
-            end
-        end
-
-        for _, questId in ipairs(TIMEWALKING_RAID_WEEKLIES) do
-            if IsQuestCurrentlyActive(questId) then
-                return true
-            end
-        end
-
-        return false
-    end
-
-    GetActiveTimewalkingHolidayInfo = function()
-        if not (C_DateAndTime and C_DateAndTime.GetHolidayInfo) then
-            return nil, nil, nil
-        end
-
-        for _, entry in ipairs(HOLIDAY_TIMEWALKING) do
-            local info = GetHolidayInfoIfActive(entry)
-            if info then
-                return GetHolidayEntryId(entry), info, GetHolidayEntryKey(entry)
-            end
-        end
-
-        local todayHolidayInfo = GetTodayTimewalkingHolidayInfo()
-        if todayHolidayInfo then
-            return nil, todayHolidayInfo, nil
-        end
-
-        return nil, nil, nil
-    end
-
-    IsQuestCurrentlyActive = function(questId)
+    local function IsQuestCurrentlyActive(questId)
         if not questId then
             return false
         end
@@ -488,7 +343,7 @@ tracking.installers["Timewalking"] = function(owner, context)
         return false
     end
 
-    PlayerHasAuraSpell = function(spellId)
+    local function PlayerHasAuraSpell(spellId)
         if not spellId then
             return false
         end
@@ -500,17 +355,18 @@ tracking.installers["Timewalking"] = function(owner, context)
         return false
     end
 
-    GetActiveTimewalkingEventHint = function()
-        local _, holidayInfo, holidayKey = GetActiveTimewalkingHolidayInfo()
-        if holidayKey then
+    local function GetActiveTimewalkingEventHint()
+        local holidayInfo, holidayKey = GetTodayTimewalkingHolidayInfo()
+        local eventKey = holidayKey or GetActiveScheduledTimewalkingKey()
+        if eventKey then
             for _, hint in ipairs(TIMEWALKING_EVENT_HINTS) do
-                if hint.key == holidayKey then
+                if hint.key == eventKey then
                     return hint
                 end
             end
         end
 
-        local holidayName = NormalizeText(holidayInfo and holidayInfo.name)
+        local holidayName = NormalizeText(holidayInfo and (holidayInfo.name or holidayInfo.title))
         local holidayDescription = NormalizeText(holidayInfo and holidayInfo.description)
         local holidayText = holidayName .. holidayDescription
 
@@ -524,8 +380,7 @@ tracking.installers["Timewalking"] = function(owner, context)
             end
         end
 
-        local turbulentFallbackKey = GetTurbulentTimewaysFallbackKey(holidayInfo)
-            or GetScheduledTurbulentTimewaysKey()
+        local turbulentFallbackKey = GetScheduledTurbulentTimewaysKey()
         if turbulentFallbackKey then
             for _, hint in ipairs(TIMEWALKING_EVENT_HINTS) do
                 if hint.key == turbulentFallbackKey then
@@ -540,7 +395,28 @@ tracking.installers["Timewalking"] = function(owner, context)
             end
         end
 
-        return nil
+        for _, hint in ipairs(TIMEWALKING_EVENT_HINTS) do
+            for _, questId in ipairs(hint.raidQuestIds or {}) do
+                if IsQuestCurrentlyActive(questId) then
+                    return hint
+                end
+            end
+        end
+
+        for _, hint in ipairs(TIMEWALKING_EVENT_HINTS) do
+            for _, questId in ipairs(hint.dungeonQuestIds) do
+                if IsQuestCurrentlyActive(questId) then
+                    return hint
+                end
+            end
+        end
+
+        return nil, holidayInfo ~= nil
+    end
+
+    local function IsTimewalkingActive()
+        local hint, hasHoliday = GetActiveTimewalkingEventHint()
+        return hint ~= nil or hasHoliday == true
     end
 
     local function ClearWaypoint(row)
@@ -624,8 +500,8 @@ tracking.installers["Timewalking"] = function(owner, context)
         local activeQuestId, activeQuestName
         local completedQuestId, completedQuestName
         local rowNote = defaultNote
-        local storedQuestId = progressBucket[storagePrefix .. "_active_quest"]
-        local storedQuestName = progressBucket[storagePrefix .. "_active_name"]
+        local fallbackQuestName = eventHint and (storagePrefix == "tw_dungeon"
+            and eventHint.dungeonFallbackName or eventHint.raidFallbackName)
         local prevValue = tonumber(progressBucket[row.key]) or 0
         local prevCompletedQuestId = progressBucket[storagePrefix .. "_completed_quest"]
         local prevCompletedQuestName = progressBucket[storagePrefix .. "_completed_name"]
@@ -641,46 +517,18 @@ tracking.installers["Timewalking"] = function(owner, context)
         for _, questId in ipairs(questIds) do
             if not activeQuestId and IsQuestCurrentlyActive(questId) then
                 activeQuestId = questId
-                if storedQuestId == questId and storedQuestName then
-                    activeQuestName = storedQuestName
-                else
-                    activeQuestName = MR:GetQuestName(questId)
-                end
             end
             if not completedQuestId and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(questId) then
                 completedQuestId = questId
-                if prevCompletedQuestId == questId and prevCompletedQuestName then
-                    completedQuestName = prevCompletedQuestName
-                else
-                    completedQuestName = MR:GetQuestName(questId)
-                end
             end
         end
 
-        if not activeQuestId and eventHint and storagePrefix == "tw_dungeon" and eventHint.dungeonQuestIds then
-            for _, questId in ipairs(eventHint.dungeonQuestIds) do
-                if C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(questId) then
-                    completedQuestId = completedQuestId or questId
-                    completedQuestName = completedQuestName or MR:GetQuestName(questId, eventHint.dungeonFallbackName)
-                    break
-                end
-            end
-
-            activeQuestId = eventHint.dungeonQuestIds[1]
-            activeQuestName = MR:GetQuestName(activeQuestId, eventHint.dungeonFallbackName)
-        elseif not activeQuestId and eventHint and storagePrefix == "tw_raid" and eventHint.hasRaid and eventHint.raidQuestIds then
-            for _, questId in ipairs(eventHint.raidQuestIds) do
-                if C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(questId) then
-                    completedQuestId = completedQuestId or questId
-                    completedQuestName = completedQuestName or MR:GetQuestName(questId, eventHint.raidFallbackName)
-                    break
-                end
-            end
-
-            activeQuestId = eventHint.raidQuestIds[1]
-            activeQuestName = MR:GetQuestName(activeQuestId, eventHint.raidFallbackName)
-        elseif not activeQuestId and eventHint and storagePrefix == "tw_raid" and eventHint.hasRaid == false then
-            progressBucket[storagePrefix .. "_visible"] = 0
+        activeQuestId = activeQuestId or questIds[1]
+        if activeQuestId then
+            activeQuestName = MR:GetQuestName(activeQuestId, fallbackQuestName)
+        end
+        if completedQuestId then
+            completedQuestName = MR:GetQuestName(completedQuestId, fallbackQuestName)
         end
 
         if storagePrefix == "tw_dungeon" and eventHint then
@@ -689,28 +537,17 @@ tracking.installers["Timewalking"] = function(owner, context)
             if eventHint.hasRaid == false then
                 rowNote = L["TW_Raid_NotAvailable_Event"] or "There is no Timewalking raid quest during this Timewalking event."
             else
-                rowNote = GetLocalizedRaidPickupNote(activeQuestId or completedQuestId or storedQuestId)
+                rowNote = GetLocalizedRaidPickupNote(activeQuestId)
             end
         end
 
-        if activeQuestId then
-            progressBucket[storagePrefix .. "_active_quest"] = activeQuestId
-            progressBucket[storagePrefix .. "_active_name"] = activeQuestName
-            storedQuestId = activeQuestId
-            storedQuestName = activeQuestName
-        end
-
         local isDone = completedQuestId ~= nil
-        if not isDone and storedQuestId and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(storedQuestId) then
-            completedQuestId = storedQuestId
-            completedQuestName = MR:GetQuestName(storedQuestId, storedQuestName)
-            isDone = true
-        end
-
         progressBucket[row.key] = isDone and 1 or 0
+        progressBucket[storagePrefix .. "_active_quest"] = activeQuestId
+        progressBucket[storagePrefix .. "_active_name"] = activeQuestName
         progressBucket[storagePrefix .. "_completed_quest"] = completedQuestId
         progressBucket[storagePrefix .. "_completed_name"] = completedQuestName
-        progressBucket[storagePrefix .. "_visible"] = (activeQuestId or completedQuestId or storedQuestId) and 1 or 0
+        progressBucket[storagePrefix .. "_visible"] = activeQuestId and 1 or 0
 
         if isDone then
             row.countText = completedQuestName or (L["Done"] or "Done")
@@ -790,7 +627,7 @@ tracking.installers["Timewalking"] = function(owner, context)
                     local _, rowChanged = UpdateTimewalkingQuestRow(
                         db[mod.key],
                         row,
-                        TIMEWALKING_DUNGEON_WEEKLIES,
+                        eventHint and eventHint.dungeonQuestIds or noQuestIds,
                         "tw_dungeon",
                         L["TW_Weekly_Note"] or "Complete the Timewalking dungeon weekly for the cache.",
                         nil,
@@ -801,7 +638,7 @@ tracking.installers["Timewalking"] = function(owner, context)
                     local _, rowChanged = UpdateTimewalkingQuestRow(
                         db[mod.key],
                         row,
-                        TIMEWALKING_RAID_WEEKLIES,
+                        eventHint and eventHint.raidQuestIds or noQuestIds,
                         "tw_raid",
                         L["TW_Raid_Note"] or "Complete the Timewalking raid quest available this week.",
                         L["TW_Raid_NotActive"] or "Not up this week",
@@ -833,4 +670,39 @@ tracking.installers["Timewalking"] = function(owner, context)
             },
         },
     })
+
+    local hasEventScheduler = C_EventScheduler and C_EventScheduler.GetScheduledEvents
+    local hasCalendar = C_Calendar and C_Calendar.OpenCalendar
+    if hasEventScheduler or hasCalendar then
+        local eventWatcher = CreateFrame("Frame")
+        local function RefreshTimewalkingSchedule()
+            if hasEventScheduler then
+                scheduledEvents = C_EventScheduler.GetScheduledEvents() or scheduledEvents
+            end
+            MR:RefreshModuleScans(timewalkingScanKeys, true)
+        end
+
+        eventWatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+        if hasEventScheduler then
+            eventWatcher:RegisterEvent("EVENT_SCHEDULER_UPDATE")
+        end
+        if hasCalendar then
+            eventWatcher:RegisterEvent("CALENDAR_UPDATE_EVENT_LIST")
+        end
+        eventWatcher:SetScript("OnEvent", function(self, event)
+            if event == "PLAYER_ENTERING_WORLD" then
+                self:UnregisterEvent(event)
+                MR:ScheduleTimer(function()
+                    if hasCalendar then
+                        C_Calendar.OpenCalendar()
+                    end
+                    RefreshTimewalkingSchedule()
+                end, 1)
+            elseif event == "EVENT_SCHEDULER_UPDATE" then
+                RefreshTimewalkingSchedule()
+            else
+                MR:RefreshModuleScans(timewalkingScanKeys, true)
+            end
+        end)
+    end
 end
