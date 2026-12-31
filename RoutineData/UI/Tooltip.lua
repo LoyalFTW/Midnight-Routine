@@ -84,7 +84,8 @@ local function AddOwnerLines(tooltip, itemID)
         end
     end
 
-    if settings.tooltipGuild and #counts.guilds > 0 then
+    local showGuilds = settings.tooltipGuild and #counts.guilds > 0
+    if showGuilds then
         local guildTotal = 0
         for _, guild in ipairs(counts.guilds) do guildTotal = guildTotal + guild.count end
         AddSection(tooltip, L["Tooltip_GuildStorage"], guildTotal)
@@ -98,6 +99,7 @@ local function AddOwnerLines(tooltip, itemID)
             tooltip:AddLine(string.format(L["Tooltip_MoreGuilds"], #counts.guilds - 4), 0.60, 0.68, 0.74, true)
         end
     end
+    return total > 0 or showGuilds
 end
 -- Addons that already add per-character item counts to tooltips. When one is
 -- loaded we stay quiet by default so players don't see every count twice.
@@ -117,14 +119,43 @@ function RoutineData:IsYieldingItemTooltips()
     return self.db.settings.tooltipYield and self:GetLoadedInventoryAddon() ~= nil
 end
 
+local function CanShowInventoryTooltip()
+    return RoutineData.db and RoutineData.db.settings.tooltipItems and not RoutineData:IsYieldingItemTooltips()
+end
+
 local function OnItemTooltip(tooltip, data)
     if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then return end
-    if not (RoutineData.db and RoutineData.db.settings.tooltipItems) then return end
-    if RoutineData:IsYieldingItemTooltips() then return end
+    if not CanShowInventoryTooltip() then return end
     local itemID = data and data.id
     if type(itemID) ~= "number" or (issecretvalue and issecretvalue(itemID)) then return end
+    if itemID == ns.Inventory.PetCageItemID then
+        local speciesID = ns.Inventory.GetPetSpeciesID({ petSpeciesID = data.battlePetSpeciesID })
+        if not speciesID then return end
+        itemID = "battlepet:" .. speciesID
+    end
     -- A tooltip error must never break other addons' tooltips.
     pcall(AddOwnerLines, tooltip, itemID)
+end
+
+local petOwnersTooltip, displayedSpeciesID
+
+local function ShowBattlePetOwners(speciesID)
+    if petOwnersTooltip then petOwnersTooltip:Hide() end
+    local parent = BattlePetTooltip
+    if not (CanShowInventoryTooltip() and parent and parent:IsShown()) then return end
+    if type(speciesID) ~= "number" or (issecretvalue and issecretvalue(speciesID)) or speciesID <= 0 then return end
+
+    if not petOwnersTooltip then
+        petOwnersTooltip = CreateFrame("GameTooltip", "RoutineDataBattlePetOwnersTooltip", parent, "GameTooltipTemplate")
+        parent:HookScript("OnHide", function() petOwnersTooltip:Hide() end)
+    end
+    displayedSpeciesID = speciesID
+    petOwnersTooltip:SetOwner(parent, "ANCHOR_NONE")
+    petOwnersTooltip:ClearAllPoints()
+    petOwnersTooltip:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", 0, -2)
+    petOwnersTooltip:ClearLines()
+    local ok, added = pcall(AddOwnerLines, petOwnersTooltip, "battlepet:" .. speciesID)
+    if ok and added then petOwnersTooltip:Show() end
 end
 
 local function AddCurrencyLines(tooltip, currencyID)
@@ -216,10 +247,15 @@ if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and
     end
 end
 
+if BattlePetToolTip_Show then
+    hooksecurefunc("BattlePetToolTip_Show", ShowBattlePetOwners)
+end
+
 local shiftWatcher = CreateFrame("Frame")
 shiftWatcher:RegisterEvent("MODIFIER_STATE_CHANGED")
 shiftWatcher:SetScript("OnEvent", function(_, _, key)
     if key ~= "LSHIFT" and key ~= "RSHIFT" then return end
+    if petOwnersTooltip and petOwnersTooltip:IsShown() then ShowBattlePetOwners(displayedSpeciesID) end
     for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
         local data = tooltip:IsShown() and tooltip.GetTooltipData and tooltip:GetTooltipData()
         if data and Enum and Enum.TooltipDataType

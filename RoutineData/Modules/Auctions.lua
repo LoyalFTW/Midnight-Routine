@@ -8,14 +8,14 @@ local session, commodityRequest
 
 local function NewItem(itemID, quantity, link, speciesID)
     if type(itemID) ~= "number" or itemID <= 0 or type(quantity) ~= "number" or quantity <= 0 then return nil end
-    return {
+    return Inventory.CaptureBattlePet({
         id = itemID,
         count = quantity,
         link = link,
         name = (link and link:match("%[(.-)%]")) or (C_Item and C_Item.GetItemNameByID(itemID)),
         icon = C_Item and C_Item.GetItemIconByID(itemID),
         petSpeciesID = speciesID and speciesID > 0 and speciesID or nil,
-    }
+    })
 end
 
 local function ReadListing(info, now)

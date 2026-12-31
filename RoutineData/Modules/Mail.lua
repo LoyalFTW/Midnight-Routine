@@ -8,7 +8,10 @@ local COD_LIFETIME = 3 * DAY
 local pendingTransfer, mailbox
 
 local function NewAttachment(name, itemID, icon, count, quality, link, expiresAt)
-    if not itemID and link then itemID = tonumber(link:match("item:(%d+)")) end
+    if not itemID and link then
+        itemID = tonumber(link:match("item:(%d+)"))
+            or (Inventory.GetPetSpeciesFromLink(link) and Inventory.PetCageItemID)
+    end
     if type(itemID) ~= "number" or itemID <= 0 or type(count) ~= "number" or count <= 0 then return nil end
     return {
         id = itemID,
@@ -30,7 +33,7 @@ local function ReadInboxAttachments(index, expectedCount, expiresAt)
             local link = GetInboxItemLink and GetInboxItemLink(index, slot)
             local item = NewAttachment(name, itemID, icon, count, quality, link, expiresAt)
             if not item then return nil end
-            items[#items + 1] = item
+            items[#items + 1] = Inventory.CaptureBattlePet(item, C_TooltipInfo and C_TooltipInfo.GetInboxItem, index, slot)
         end
     end
     if #items ~= expectedCount then return nil end
@@ -105,7 +108,7 @@ local function ReadOutgoingAttachments()
         if name or itemID or icon or link or (HasSendMailItem and HasSendMailItem(slot)) then
             local item = NewAttachment(name, itemID, icon, count, quality, link)
             if not item then return nil end
-            items[#items + 1] = item
+            items[#items + 1] = Inventory.CaptureBattlePet(item, C_TooltipInfo and C_TooltipInfo.GetSendMailItem, slot)
         end
     end
     return items

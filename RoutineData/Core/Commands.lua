@@ -45,13 +45,20 @@ local function PrintCharacters()
 end
 
 local function PrintItem(argument)
+    local speciesID = ns.Inventory.GetPetSpeciesFromLink(argument)
     local itemID = tonumber(argument) or tonumber(argument:match("item:(%d+)"))
-    if not itemID then
+    if not itemID and not speciesID then
         RoutineData:Print(L["Cmd_UsageItem"])
         return
     end
-    local counts = API.GetItemCounts(itemID)
-    RoutineData:Print(string.format(L["Cmd_ItemTotal"], itemID, ns.SumItemCounts(counts)))
+    local counts = API.GetItemCounts(speciesID and argument or itemID)
+    local total = ns.SumItemCounts(counts)
+    if speciesID then
+        local label = ns.Inventory.GetPetSpeciesInfo(speciesID) or "battlepet:" .. speciesID
+        RoutineData:Print(label .. "  " .. L["Tooltip_Total"] .. ": " .. total)
+    else
+        RoutineData:Print(string.format(L["Cmd_ItemTotal"], itemID, total))
+    end
     for _, entry in ipairs(counts.characters) do
         print(string.format("  %s  %s: %d  %s: %d  %s: %d  %s: %d  %s: %d", entry.key, L["Tooltip_Bags"], entry.bags, L["Tooltip_Bank"], entry.bank, L["Tooltip_Mail"], entry.mail, L["Tooltip_Equipped"], entry.equipped, L["Tooltip_Auctions"], entry.auctions))
     end

@@ -248,29 +248,30 @@ local function SumTabs(tabs, itemID)
     return total
 end
 
-local itemsBySnapshot = setmetatable({}, { __mode = "k" })
+local itemsByTab = setmetatable({}, { __mode = "k" })
 
-local function CountUnexpiredItems(snapshot, itemID, now)
-    if not snapshot then return 0 end
-    local itemsByID = itemsBySnapshot[snapshot]
-    if not itemsByID then
-        itemsByID = {}
-        for _, tab in pairs(snapshot.tabs or {}) do
-            for _, item in pairs(tab.items or {}) do
-                local id = item.id
-                if type(id) == "number" and id == id then
-                    local items = itemsByID[id]
-                    if not items then
-                        items = {}
-                        itemsByID[id] = items
-                    end
-                    items[#items + 1] = item
-                end
-            end
-        end
-        itemsBySnapshot[snapshot] = itemsByID
+local function IndexItem(index, key, item)
+    local items = index[key]
+    if not items then
+        items = {}
+        index[key] = items
     end
-    local items = itemsByID[itemID]
+    items[#items + 1] = item
+end
+
+local function CountTabItems(tab, key, now)
+    local index = itemsByTab[tab]
+    if not index then
+        index = {}
+        for _, item in pairs(tab.items or {}) do
+            local speciesID = ns.Inventory.GetPetSpeciesID(item)
+            local id = item.id or (speciesID and ns.Inventory.PetCageItemID)
+            if type(id) == "number" and id == id then IndexItem(index, id, item) end
+            if speciesID then IndexItem(index, "battlepet:" .. speciesID, item) end
+        end
+        itemsByTab[tab] = index
+    end
+    local items = index[key]
     if not items then return 0 end
 
     local total = 0
@@ -282,23 +283,40 @@ local function CountUnexpiredItems(snapshot, itemID, now)
     return total
 end
 
+local function CountUnexpiredItems(snapshot, key, now)
+    local total = 0
+    for _, tab in pairs(snapshot and snapshot.tabs or {}) do
+        total = total + CountTabItems(tab, key, now)
+    end
+    return total
+end
+
 -- Returns { characters = { {key, classFile, bags, bank, mail, equipped}, ... }, warband = n, guilds = { {key, name, realm, count}, ... } }
 -- Only characters/guilds that hold the item are listed.
 function API.GetItemCounts(itemID)
     local db = RoutineData.db
     local result = { characters = {}, warband = 0, guilds = {} }
-    if not db or type(itemID) ~= "number" then return result end
+    if not db then return result end
+    local speciesID = ns.Inventory.GetPetSpeciesFromLink(itemID)
+    if not speciesID and type(itemID) ~= "number" then return result end
 
+    local key = speciesID and "battlepet:" .. speciesID or itemID
     local now = (GetServerTime and GetServerTime()) or time()
-    local mailSnapshots = db.snapshots and db.snapshots.mail
-    local auctionSnapshots = db.snapshots and db.snapshots.auctions
+    local snapshots = db.snapshots
     for charKey, record in pairs(db.characters) do
-        local bags = record.bags[itemID] or 0
-        local bank = record.bank[itemID] or 0
-        local snapshot = mailSnapshots and mailSnapshots[charKey]
-        local mail = snapshot and CountUnexpiredItems(snapshot, itemID, now) or (record.mail and record.mail[itemID] or 0)
-        local equipped = record.equipped and record.equipped[itemID] or 0
-        local auctions = CountUnexpiredItems(auctionSnapshots and auctionSnapshots[charKey], itemID, now)
+        local bags, bank, equipped
+        if speciesID then
+            bags = CountUnexpiredItems(snapshots.bags[charKey], key, now)
+            bank = CountUnexpiredItems(snapshots.characters[charKey], key, now)
+            equipped = CountUnexpiredItems(snapshots.equipped[charKey], key, now)
+        else
+            bags = record.bags[itemID] or 0
+            bank = record.bank[itemID] or 0
+            equipped = record.equipped and record.equipped[itemID] or 0
+        end
+        local snapshot = snapshots.mail[charKey]
+        local mail = snapshot and CountUnexpiredItems(snapshot, key, now) or (not speciesID and record.mail and record.mail[itemID] or 0)
+        local auctions = CountUnexpiredItems(snapshots.auctions[charKey], key, now)
         if bags > 0 or bank > 0 or mail > 0 or equipped > 0 or auctions > 0 then
             result.characters[#result.characters + 1] = {
                 key = charKey,
@@ -313,10 +331,15 @@ function API.GetItemCounts(itemID)
     end
     table.sort(result.characters, function(a, b) return a.key < b.key end)
 
-    result.warband = SumTabs(db.warband.tabs, itemID)
+    result.warband = speciesID and CountUnexpiredItems(snapshots.warband, key, now) or SumTabs(db.warband.tabs, itemID)
 
     for guildKey, guild in pairs(ns.Inventory.GetGuildInventory()) do
         local count = guild.counts[itemID] or 0
+        if speciesID then
+            for _, entry in pairs(guild.tabs) do
+                count = count + CountTabItems(entry.tab, key, now)
+            end
+        end
         if count > 0 then
             result.guilds[#result.guilds + 1] = { key = guildKey, name = guild.name, realm = guild.realm, count = count }
         end

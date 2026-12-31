@@ -145,18 +145,19 @@ local function ReadTab(index, previous, now, refreshTime)
         if texture or (count and count > 0) then
             local link = GetGuildBankItemLink(index, slot)
             if not link then return nil end
-            count = tonumber(count) or 1
-            if old and old.link == link and old.count == count and old.icon == texture and old.quality == quality then
+            local item = Inventory.CaptureBattlePet({
+                id = tonumber(link:match("item:(%d+)")),
+                link = link,
+                name = link:match("%[(.-)%]"),
+                icon = texture,
+                count = tonumber(count) or 1,
+                quality = quality,
+            }, C_TooltipInfo and C_TooltipInfo.GetGuildBankItem, index, slot)
+            if old and old.link == item.link and old.count == item.count and old.icon == item.icon
+                and old.quality == item.quality and old.petSpeciesID == item.petSpeciesID then
                 items[slot] = old
             else
-                items[slot] = {
-                    id = tonumber(link:match("item:(%d+)")),
-                    link = link,
-                    name = link:match("%[(.-)%]"),
-                    icon = texture,
-                    count = count,
-                    quality = quality,
-                }
+                items[slot] = item
                 changed = true
             end
         elseif old then

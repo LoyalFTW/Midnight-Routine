@@ -3,6 +3,64 @@ local RoutineData = ns.RoutineData
 local Inventory = {}
 ns.Inventory = Inventory
 
+Inventory.PetCageItemID = 82800
+
+local function ValidSpeciesID(value)
+    return type(value) == "number" and not (issecretvalue and issecretvalue(value))
+        and value > 0 and value % 1 == 0
+end
+
+function Inventory.GetPetSpeciesFromLink(link)
+    if type(link) ~= "string" or (issecretvalue and issecretvalue(link))
+        or not link:find("battlepet:", 1, true) then return nil end
+    local payload = link:match("|[Hh](.-)|[Hh]") or link
+    local id, suffix = payload:match("^battlepet:(%d+)(.*)$")
+    if not id or (suffix ~= "" and suffix:sub(1, 1) ~= ":") then return nil end
+    local speciesID = tonumber(id)
+    if ValidSpeciesID(speciesID) then return speciesID end
+end
+
+function Inventory.GetPetSpeciesID(item)
+    if ValidSpeciesID(item.petSpeciesID) then return item.petSpeciesID end
+    return Inventory.GetPetSpeciesFromLink(item.link)
+end
+
+function Inventory.GetPetSpeciesInfo(speciesID)
+    if C_PetJournal and C_PetJournal.GetPetInfoBySpeciesID then
+        return C_PetJournal.GetPetInfoBySpeciesID(speciesID)
+    end
+end
+
+function Inventory.CaptureBattlePet(item, getTooltip, ...)
+    local linkSpecies = Inventory.GetPetSpeciesFromLink(item.link)
+    local speciesID = ValidSpeciesID(item.petSpeciesID) and item.petSpeciesID or linkSpecies
+    local data
+    if not speciesID and item.id == Inventory.PetCageItemID and getTooltip then
+        local ok, tooltip = pcall(getTooltip, ...)
+        if ok and type(tooltip) == "table" and ValidSpeciesID(tooltip.battlePetSpeciesID) then
+            data = tooltip
+            speciesID = tooltip.battlePetSpeciesID
+        end
+    end
+    if not speciesID then return item end
+
+    local name, icon = Inventory.GetPetSpeciesInfo(speciesID)
+    item.petSpeciesID = speciesID
+    item.id = item.id or Inventory.PetCageItemID
+    item.name = name or (data and data.battlePetName) or item.name
+    item.icon = icon or item.icon
+    if data and item.name then
+        local level, quality = data.battlePetLevel, data.battlePetBreedQuality
+        local health, power, speed = data.battlePetMaxHealth, data.battlePetPower, data.battlePetSpeed
+        if level and quality and health and power and speed then
+            local ok, link = pcall(string.format, "|Hbattlepet:%d:%d:%d:%d:%d:%d|h[%s]|h",
+                speciesID, level, quality, health, power, speed, item.name)
+            if ok then item.link = link end
+        end
+    end
+    return item
+end
+
 function Inventory.Now()
     return (GetServerTime and GetServerTime()) or time()
 end
@@ -10,8 +68,9 @@ end
 function Inventory.CountTab(tab, counts)
     counts = counts or {}
     for _, item in pairs(tab and tab.items or {}) do
-        if type(item) == "table" and item.id then
-            counts[item.id] = (counts[item.id] or 0) + (tonumber(item.count) or 1)
+        if type(item) == "table" then
+            local id = item.id or (Inventory.GetPetSpeciesID(item) and Inventory.PetCageItemID)
+            if id then counts[id] = (counts[id] or 0) + (tonumber(item.count) or 1) end
         end
     end
     return counts

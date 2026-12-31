@@ -244,10 +244,6 @@ local function InventoryLinkKey(link)
     local payload = (link:match("|[Hh](.-)|[Hh]") or link):lower()
     local kind, id = payload:match("^([%a]+):(%d+)")
     if not id then return nil end
-    if kind == "battlepet" then
-        local variant = payload:match("^(battlepet:%d+:%d+:%d+:%d+:%d+:%d+)") or payload
-        return variant, nil, "battlepet:" .. id
-    end
     if kind == "keystone" then return payload end
     if kind ~= "item" then return nil end
 
@@ -273,7 +269,9 @@ function API.SearchInventory(query)
     local store = RoutineData:GetBankSnapshotView()
     if query == "" or not store then return results end
     local itemID = tonumber(query:match("^%d+$") or query:match("^item:(%d+)$"))
-    local queryVariant, _, querySpecies = InventoryLinkKey(query)
+    local inventory = ns.Inventory
+    local querySpecies = inventory.GetPetSpeciesFromLink(query)
+    local queryVariant = not querySpecies and InventoryLinkKey(query)
     local searchByName = not (itemID or queryVariant or querySpecies)
 
     local now = (GetServerTime and GetServerTime()) or time()
@@ -281,34 +279,39 @@ function API.SearchInventory(query)
         if tab.uncaptured then return end
         local matches = {}
         for slot, item in pairs(tab.items or {}) do
-            local storedID = item.id
-            if not itemID or not storedID or storedID == itemID then
-                local name = item.name
+            local speciesID = inventory.GetPetSpeciesID(item)
+            local storedID = item.id or (speciesID and inventory.PetCageItemID)
+            if (not querySpecies or querySpecies == speciesID) and (not itemID or not storedID or storedID == itemID) then
+                local name, icon = item.name, item.icon
+                if speciesID then
+                    local petName, petIcon = inventory.GetPetSpeciesInfo(speciesID)
+                    name, icon = petName or name, petIcon or icon
+                end
                 local nameMatches = searchByName and name and name:lower():find(query, 1, true)
                 if not searchByName or not name or nameMatches then
-                    local variant, linkedID, species = InventoryLinkKey(item.link)
+                    local variant, linkedID = InventoryLinkKey(item.link)
                     local id = storedID or linkedID
-                    if not species and item.petSpeciesID then
-                        species = "battlepet:" .. item.petSpeciesID
-                    end
                     name = name or (item.link and item.link:match("%[(.-)%]"))
                         or (id and C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
                     local matchesQuery
                     if itemID then
                         matchesQuery = id == itemID
                     elseif querySpecies then
-                        matchesQuery = species == querySpecies
+                        matchesQuery = true
                     elseif queryVariant then
                         matchesQuery = variant == queryVariant
                     else
                         matchesQuery = nameMatches or (name and name:lower():find(query, 1, true))
                     end
                     if matchesQuery and not RoutineData:IsItemExpired(item, now) then
-                        local key = source == "auctions" and slot or variant or species or id or item.link or name
+                        local petKey = speciesID and "battlepet:" .. speciesID
+                        local key = source == "auctions" and slot or petKey or variant or id or item.link or name
+                        local link = item.link
+                        if speciesID and inventory.GetPetSpeciesFromLink(link) ~= speciesID then link = nil end
                         local result = matches[key]
                         if not result then
                             result = {
-                                itemID = id, name = name, link = item.link, icon = item.icon, quantity = 0,
+                                itemID = id, petSpeciesID = speciesID, name = name, link = link, icon = icon, quantity = 0,
                                 source = source, characterKey = charKey, guildKey = guildKey, guildName = guildName,
                                 tabIndex = tabIndex, tabName = tab.name, updatedAt = updatedAt, slot = slot, expiresAt = source == "auctions" and item.expiresAt or nil,
                             }
@@ -318,9 +321,11 @@ function API.SearchInventory(query)
                         result.quantity = result.quantity + (tonumber(item.count) or 1)
                         if slot < result.slot then
                             result.slot = slot
-                            result.link = item.link
-                            result.icon = item.icon
+                            result.link = link or result.link
+                            result.icon = icon
                             result.name = name
+                        elseif not result.link then
+                            result.link = link
                         end
                     end
                 end

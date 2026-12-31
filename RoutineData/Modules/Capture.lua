@@ -36,7 +36,7 @@ local function SnapshotContainer(bagID, name, icon, requireComplete, probeEmptyS
             end
             if success and info and info.itemID then
                 local link = info.hyperlink
-                tab.items[slot] = {
+                local item = {
                     id = info.itemID,
                     link = link,
                     name = (link and link:match("%[(.-)%]")) or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(info.itemID)),
@@ -44,6 +44,7 @@ local function SnapshotContainer(bagID, name, icon, requireComplete, probeEmptyS
                     count = tonumber(info.stackCount) or 1,
                     quality = info.quality,
                 }
+                tab.items[slot] = Inventory.CaptureBattlePet(item, C_TooltipInfo and C_TooltipInfo.GetBagItem, bagID, slot)
             end
         end
     end
@@ -243,7 +244,8 @@ local function FindChangedItems(before, after, changedItems)
     local changed = false
     for slot = 1, before.slots do
         local old, new = before.items and before.items[slot], after.items[slot]
-        if (old or new) and (not old or not new or old.id ~= new.id or old.count ~= new.count or old.link ~= new.link) then
+        if (old or new) and (not old or not new or old.id ~= new.id or old.count ~= new.count
+            or old.link ~= new.link or old.petSpeciesID ~= new.petSpeciesID) then
             if old and old.id then changedItems[old.id] = true end
             if new and new.id then changedItems[new.id] = true end
             changed = true
